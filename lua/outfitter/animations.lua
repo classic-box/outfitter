@@ -66,26 +66,3 @@ do
 
 	hook.Add("CreateMove", "outfitter_fix_anims", create_move)
 end
-
--- Fix TTT and other gamemodes setting playermodel
-outfitter.TTTFIX = engine.ActiveGamemode() == "terrortown" and true or nil
-
-if outfitter.TTTFIX then
-	hook.Add("PrePlayerDraw", "outfitter_tttfix", function(client)
-		local model = client:GetEnforceModel()
-
-		if not model or model == "" then
-			return
-		end
-
-		if client == LocalPlayer() then
-			return
-		end
-
-		if model == client:GetModel() then
-			return
-		end
-		outfitter.dbgn(11, "fixEnforce", client, client:GetModel(), "->", model)
-		client:EnforceModel(model)
-	end)
-end
