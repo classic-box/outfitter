@@ -11,7 +11,7 @@ Builder:SetPropertyGroup("generic")
 Builder:GetSet(
 	"OutfitData",
 	"",
-	{ editor_panel = "generic_multiline", description = "Outfitter outfit data as JSON. Double-click the part in the tree to import current outfit." }
+	{ editor_panel = "generic_multiline", description = "Outfitter outfit data as JSON. Double-click the part in the tree to import current outfit" }
 )
 Builder:EndStorableVars()
 

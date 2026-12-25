@@ -80,7 +80,7 @@ local outfitter_dbg_test_noserver = CreateClientConVar(
 	true,
 	false,
 	"1 = ignore outfits the server networks for you (the old behaviour): other players see them, but you keep wearing your own. "
-		.. "0 = wear them yourself too, unless an OutfitterFromServer hook returns false."
+		.. "0 = wear them yourself too, unless an OutfitterFromServer hook returns false"
 )
 ]=]
 

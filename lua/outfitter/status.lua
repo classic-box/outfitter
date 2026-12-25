@@ -236,7 +236,7 @@ function outfitter.PrintPlayerStatus(verbose)
 
 	for _, r in ipairs(rows) do
 		local p = r.pl
-		local dist = p == me and "you" or r.dormant and "dorm." or tostring(math.floor(r.dist))
+		local dist = p == me and "you" or r.dormant and "dorm" or tostring(math.floor(r.dist))
 		MsgC(COL_TEXT, fit(p:UserID(), 6), fit(p:Nick(), 22))
 		MsgC(r.dormant and COL_DIM or COL_TEXT, fit(dist, 7))
 		MsgC(r.col, fit(r.state, 24))

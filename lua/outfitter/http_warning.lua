@@ -9,11 +9,11 @@ do
 	-- Server Lua can be newer than the client's Workshop translations.
 	for key, english in pairs({
 		outfitter_httpwarn_title = "Outfits from outside the Workshop",
-		outfitter_httpwarn_text = "Some players' outfits are not on the Workshop. Outfitter will download them from trusted sites.",
-		outfitter_httpwarn_any = "Some players' outfits are not on the Workshop. Outfitter will download them from any site.",
+		outfitter_httpwarn_text = "Some players' outfits are not on the Workshop. Outfitter will download them from trusted sites",
+		outfitter_httpwarn_any = "Some players' outfits are not on the Workshop. Outfitter will download them from any site",
 		outfitter_httpwarn_esc = "Press ESC to turn this off (%d)",
 		outfitter_httpwarn_settings = "You can change this later in Outfitter's settings",
-		outfitter_httpwarn_cancelled = "Outfits from outside the Workshop are now downloaded only when you ask: hold C and right-click a player, then Outfitter.",
+		outfitter_httpwarn_cancelled = "Outfits from outside the Workshop are now downloaded only when you ask: hold C and right-click a player, then Outfitter",
 	}) do
 		if language.GetPhrase(key) == key then
 			language.Add(key, english)
