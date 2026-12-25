@@ -137,18 +137,19 @@ function api.describe_outfit_error(ply)
 
     if data then
         if api.is_blocked(data.mdl) then
-            return "Hidden by your outfit blocklist", data
+            return L"outfitter_err_blocklisted", data
         end
         if ply.enforce_model == data.mdl then
             return nil
         end
-        return "Unknown error", data
+        return L"outfitter_err_unknown", data
     end
 
     return nil
 end
 
----Temporarily unblocks a player's outfit (session-only) and retries downloading/applying it.
+---Temporarily unblocks a player's outfit (session-only, also bypasses the size limit) and retries downloading/applying it.
+---Outfits from HTTP URLs are downloaded no matter whose outfits outfitter_allow_http lets through, if the site is trusted.
 ---Clears the workshop fetch failure cache so a previously-blocked item is fetched again.
 ---@param ply Player
 ---@return boolean ok
@@ -172,6 +173,8 @@ function api.retry_outfit(ply)
     if download_path and tonumber(download_path) then
         TemporarilyAllowWS(download_path)
         ResetWS(download_path)
+    elseif IsHTTPURL(download_path) then
+        AllowHTTPURLManually(download_path)
     end
 
     ply.outfitter_last_error = nil
@@ -186,3 +189,137 @@ hook.Add("CanOutfit", Tag, function(pl, mdl, download_info)
 end)
 
 _M.api = api
+
+if CLIENT then
+    local T = language.GetPhrase
+
+    -- "Download from <site>" when only outfitter_allow_http is in the way, otherwise "retry"
+    local function AddRetryOption(submenu, ent)
+        local last = ent.outfitter_last_error
+        local http = last and IsHTTPManualError(last.error)
+        submenu:AddOption(http and L("outfitter_http_download", URLDomain(last.download_path)) or "#outfitter_tempunblock", function()
+            api.retry_outfit(ent)
+        end):SetImage(http and "icon16/world_go.png" or "icon16/arrow_refresh.png")
+    end
+
+    properties.Add("outfitter", {
+        MenuLabel = "#outfitter",
+        Order = 22,
+        MenuIcon = "icon16/user_go.png",
+        PrependSpacer = true,
+
+        Filter = function(self, ent, ply)
+            if not IsValid(ent) then return false end
+            if not ent:IsPlayer() then return false end
+            if not IsEnabled() then return false end
+            if not CanPlayerMenu() then return false end
+            local mdl = ent:OutfitInfo()
+            if mdl then return true end
+            if api.get_player_networked_data(ent) then return true end
+            return false
+        end,
+
+        MenuOpen = function(self, option, ent, tr)
+            if not IsValid(ent) then return end
+            local submenu = option:AddSubMenu()
+            submenu:AddOption("#outfitter_openof", function()
+                UIOpenGUI()
+            end):SetImage("icon16/application_view_list.png")
+            local mdl, download_path = ent:OutfitInfo()
+
+            if not mdl then
+                local netdata = api.get_player_networked_data(ent)
+                if netdata then
+                    local reason, last
+                    if ent.outfitter_last_error then
+                        last = ent.outfitter_last_error
+                        reason = ExplainErrorCode(last.error, last.download_path) or last.error or L"outfitter_err_unknown"
+                    elseif api.is_blocked(netdata.mdl) then
+                        reason = L"outfitter_err_blocklisted"
+                    else
+                        reason = L"outfitter_err_unknown"
+                    end
+
+                    submenu:AddOption(reason, function() end):SetImage("icon16/exclamation.png")
+
+                    if api.is_blocked(netdata.mdl) then
+                        submenu:AddOption("#outfitter_unblockoutfit", function()
+                            api.unblock(netdata.mdl)
+                        end):SetImage("icon16/status_online.png")
+                    end
+
+                    AddRetryOption(submenu, ent)
+
+                    submenu:AddOption("#outfitter_copymodelpath", function()
+                        SetClipboardText(netdata.mdl)
+                    end):SetImage("icon16/page_white_copy.png")
+
+                    if netdata.download_path and tonumber(netdata.download_path) then
+                        submenu:AddOption("#outfitter_openofwspage", function()
+                            gui.OpenURL("https://steamcommunity.com/workshop/filedetails/?id=" .. netdata.download_path)
+                        end):SetImage("icon16/picture.png")
+                    end
+                    return
+                end
+            end
+
+            if mdl then
+                if api.is_blocked(mdl) then
+                    submenu:AddOption("#outfitter_unblockoutfit", function()
+                        api.unblock(mdl)
+                    end):SetImage("icon16/status_online.png")
+                else
+                    submenu:AddOption("#outfitter_blockof", function()
+                        api.block(mdl)
+                    end):SetImage("icon16/status_offline.png")
+                end
+                local failed = ent.outfitter_last_error
+                    or (download_path and _load_info_history[download_path] and _load_info_history[download_path].state == "error")
+                if failed then
+                    AddRetryOption(submenu, ent)
+                end
+                submenu:AddOption("#outfitter_copymodelpath", function()
+                    SetClipboardText(mdl)
+                end):SetImage("icon16/page_white_copy.png")
+            end
+
+            if download_path and tonumber(download_path) then
+                submenu:AddOption("#outfitter_openofwspage", function()
+                    gui.OpenURL("https://steamcommunity.com/workshop/filedetails/?id=" .. download_path)
+                end):SetImage("icon16/picture.png")
+            end
+
+            local developer = GetConVar("developer")
+            local me = LocalPlayer()
+            if IsValid(me) and me:IsAdmin() and developer and developer:GetBool() then
+                local debugmenu = submenu:AddSubMenu("#debug", function() end, "icon16/wrench.png")
+                debugmenu:AddOption("#outfitter_dbg_copytobot", function()
+                    local ok, err = SendDebugOutfitToBot(ent)
+                    if not ok then
+                        chat.AddText("[Outfitter] " .. tostring(err or "failed"))
+                    end
+                end)
+                debugmenu:AddOption("#outfitter_dbg_clearbot", function()
+                    local ok, err = SendDebugClearOutfit(ent)
+                    if not ok then
+                        chat.AddText("[Outfitter] " .. tostring(err or "failed"))
+                    end
+                end)
+                debugmenu:AddOption("#outfitter_dbg_dump", function()
+                    local mdl, download_path, skin, bodygroups, dependency_manifest = ent:OutfitInfo()
+                    PrintTable({
+                        mdl = mdl,
+                        download_path = download_path,
+                        skin = skin,
+                        bodygroups = bodygroups,
+                        dependency_manifest = dependency_manifest
+                    })
+                end)
+            end
+        end,
+
+        Action = function(self, ent)
+            UIOpenGUI()
+        end
+    })
+end

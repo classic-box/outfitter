@@ -130,6 +130,23 @@ function GetLastMountErr(wsid)
 	return lme
 end
 
+-- Requested models that were not accepted as player models. Not enforced (they still get
+-- mounted and set), only remembered so outfitter_status / outfitter_dump can say why.
+-- [download_info][mdl] = GMAPlayerModels entry, or false when the addon doesn't have it.
+_rejected_requests = rawget(_M, "_rejected_requests") or {}
+function RecordRejectedRequest(download_info, mdl, entry)
+	if not download_info or not mdl then return end
+	download_info = tostring(download_info)
+	_rejected_requests[download_info] = _rejected_requests[download_info] or {}
+	_rejected_requests[download_info][mdl] = entry or false
+end
+
+function GetRejectedRequest(download_info, mdl)
+	local t = download_info and _rejected_requests[tostring(download_info)]
+	if not t then return nil end
+	return t[mdl]
+end
+
 local function cantmount(wsid, reason, ...)
 	fetching[wsid] = false
 	res[wsid] = reason or "failed?"
@@ -138,6 +155,8 @@ local function cantmount(wsid, reason, ...)
 		dbgn(3, "FetchWS", "downloading", wsid, "failed for reason:", reason, ...)
 
 		local err_msg = ("FetchWS downloading %s failed for reason: %s"):format(tostring(wsid), reason)
+		local why = ...
+		if isstring(why) then err_msg = err_msg .. " (" .. why .. ")" end
 		Msg("[Outfitter] ")
 		print(err_msg)
 
@@ -229,9 +248,10 @@ function coFetchWS(wsid, skip_maxsize)
 	if dat then
 		if dat == true then
 			local fileinfo = co_steamworks_FileInfo(wsid)
-			if istable(fileinfo) and IsAddonNSFWBlocked(fileinfo, wsid) then
+			local why = istable(fileinfo) and IsAddonNSFWBlocked(fileinfo, wsid)
+			if why then
 				dbg("BLOCKED",wsid)
-				return SYNCWS(wsid, dat, cantmount(wsid, "blocked title"))
+				return SYNCWS(wsid, dat, cantmount(wsid, "blocked title", why))
 			end
 			local ret = res[wsid] or true
 
@@ -321,8 +341,9 @@ function coFetchWS(wsid, skip_maxsize)
 	if not fileinfo or not fileinfo.title then
 		return SYNCWS(wsid, dat, cantmount(wsid, "fileinfo"))
 	end
-	if IsAddonNSFWBlocked(fileinfo, wsid) then
-		return SYNCWS(wsid, dat, cantmount(wsid, "blocked title"))
+	local why = IsAddonNSFWBlocked(fileinfo, wsid)
+	if why then
+		return SYNCWS(wsid, dat, cantmount(wsid, "blocked title", why))
 	end
 
 	if fileinfo.error and fileinfo.error ~= "" then
@@ -337,7 +358,8 @@ function coFetchWS(wsid, skip_maxsize)
 	maxsz = maxsz * 1000 * 1000
 
 	if maxsz > 0.1 and ((fileinfo.size or 0) - 1024 * 1024) > maxsz then
-		skip_maxsize = skip_maxsize or skip_maxsizes[wsid]
+		-- "Temporarily Unblock & Retry" from the context menu also overrides the size limit
+		skip_maxsize = skip_maxsize or skip_maxsizes[wsid] or IsTemporarilyAllowed(wsid)
 
 		dbg("FetchWS", "MAXSIZE", skip_maxsize and "OVERRIDE" or "", wsid, string.NiceSize(fileinfo.size or 0))
 
@@ -486,15 +508,24 @@ function coDecompress(path)
 	local ok, ret = _coDecompressExt(path)
 	if ok then return ok, ret end
 
-	local safepath = path:gsub("%.cache$", ".dat")
-	if safepath == path then
-		safepath = path .. '.d.dat'
+	local size, err = LZMASize(path)
+	if not size then
+		dbge("coDecompress", "LZMA header", path, err)
+		return nil, err == 'lzma-nosize' and err or 'decompress'
+	end
+
+	-- path is relative to garrysmod/, safepath to garrysmod/data/
+	local safepath = path:gsub("^data/", ""):gsub("%.cache$", ".dat")
+	if "data/" .. safepath == path then
+		safepath = safepath .. '.d.dat'
 	end
 	--assert(safepath~=path,"path change failed")
-	if not file.Exists(safepath, 'DATA') then
-		file.CreateDir("cache", 'DATA')
-		file.CreateDir("cache/workshop", 'DATA')
 
+	-- Also unpack again if an earlier attempt was cut short
+	if file.Size(safepath, 'DATA') ~= size then
+		file.CreateDir(string.GetPathFromFilename(safepath))
+
+		-- Both the packed and the unpacked addon have to fit in Lua memory at once
 		dbgn(2, 'coDecompress', 'finished collecting 1', coMinimizeGarbage())
 
 		local data = file.Read(path, 'GAME')
@@ -512,6 +543,10 @@ function coDecompress(path)
 			return nil, 'decompress'
 		end
 		local sz = #decomp_in_steamworks
+		if sz ~= size then
+			dbge("coDecompress", "LZMA Decompress", path, "got", sz, "bytes, wanted", size)
+			return nil, 'decompress'
+		end
 
 		file.Write(safepath, decomp_in_steamworks)
 		decomp_in_steamworks = nil
@@ -530,6 +565,52 @@ function coDecompress(path)
 	end
 
 	return 'data/' .. safepath
+end
+
+local COMPRESSED_DIR = "outfitter_compressed"
+
+-- Makes a compressed copy of a .gma, which coFetchGMA unpacks after downloading.
+-- path is relative to garrysmod/, name is what to call the copy.
+-- The copy is also named .gma: file.Write doesn't allow .lzma, and Outfitter looks at the contents anyway.
+---@return string|nil path relative to garrysmod/, or nil and an error code
+---@return number|string original size or error code
+---@return number|nil compressed size
+function coCompressGMA(path, name)
+	local f = file.Open(path, 'rb', 'GAME')
+	if not f then return nil, 'file' end
+	local size, ident = f:Size(), f:Read(4)
+	f:Close()
+
+	if ident ~= "GMAD" then
+		return nil, LZMASize(path) and 'compressed' or 'notgma'
+	end
+
+	local out_path = COMPRESSED_DIR .. "/" .. name .. ".gma"
+	if ("data/" .. out_path):lower() == path:lower() then return nil, 'filewrite' end
+
+	-- Same as in coDecompress: make room for both copies
+	dbgn(2, 'coCompressGMA', 'finished collecting 1', coMinimizeGarbage())
+
+	local data = file.Read(path, 'GAME')
+	if not data or #data ~= size then return nil, 'file' end
+	co.sleep(.3)
+
+	local compressed = util.Compress(data)
+	data = nil
+	co.sleep(.3)
+	if not compressed or compressed == "" then return nil, 'compress' end
+
+	local compressed_size = #compressed
+	file.CreateDir(COMPRESSED_DIR)
+	file.Write(out_path, compressed)
+	compressed = nil
+	co.sleep(.3)
+
+	dbgn(2, 'coCompressGMA', 'finished collecting 2', coMinimizeGarbage())
+
+	if file.Size(out_path, 'DATA') ~= compressed_size then return nil, 'filewrite' end
+
+	return "data/" .. out_path, size, compressed_size
 end
 
 local function DependencyFileInfoError(fileinfo)
@@ -637,7 +718,7 @@ function coPlanWSDependencies(wsid, dependency_manifest)
 	end
 
 	local maxsize = OutfitMaxSize()
-	if maxsize > 0.1 and plan.total_size > maxsize then
+	if maxsize > 0.1 and plan.total_size > maxsize and not IsTemporarilyAllowed(wsid) then
 		return nil, "oversize", plan.total_size
 	end
 
@@ -764,6 +845,7 @@ function NeedWS(wsid, pl, mdl, dependency_manifest)
 		if not has then
 			-- TODO: Make enforced
 			local bad = extra.potential[mdl] or extra.discards[mdl]
+			RecordRejectedRequest(wsid, mdl, bad)
 			if bad then
 				dbge("NeedWS", wsid, path, "requested mdl was discarded", mdl)
 				--			elseif GMAHasFile()
@@ -789,38 +871,6 @@ function NeedWS(wsid, pl, mdl, dependency_manifest)
 	end
 
 	return true
-end
-
-function GetQueryUGCChildren(workshopid)
-	local ok, ret, len, hdrs, retcode = co.fetch("http://steamcommunity.com/sharedfiles/filedetails/?id=" .. workshopid)
-	if not ok then return nil, ret end
-	if retcode == 404 then return false end
-	if retcode ~= 200 then return nil, retcode, ret end
-
-	local _, posa = ret:find('id="RequiredItems">', 1, true)
-	if not posa then
-		if ret:find('publishedfileid', 1, true) then
-			return {} -- probably just no require items
-		end
-		if ret:find("store.steampowered.com", 1, true) then
-			return false -- 404
-		end
-		return nil, "internal error: steam format changed"
-	end
-
-	local posb
-	for i = 0, 6 do
-		local _, new_posb = ret:find('<div class="requiredItem">', posb or posa, true)
-		if not new_posb then break end
-		posb = new_posb
-	end
-	if not posb then return nil, "internal error: format changed" end
-
-	local t = {}
-	for id in ret:sub(posa, posb):gmatch 'id%=(%d+)' do
-		t[#t + 1] = id
-	end
-	return t
 end
 
 -- TODO: move
@@ -863,12 +913,13 @@ end
 local function checkhttp(ok, ret, len, hdrs, retcode, skip_maxsize)
 	if retcode == 404 then return nil, 'not found' end
 	if retcode ~= 200 then return nil, "http error", retcode end
-	local size = hdrs["Content-Length"] and tonumber(hdrs["Content-Length"])
+	-- the header can be missing or wrong, so also check what was received (nothing for HEAD)
+	local size = math.max(tonumber(hdrs["Content-Length"]) or 0, tonumber(len) or 0)
 
 	local maxsz = outfitter_maxsize:GetFloat()
 	maxsz = maxsz * 1000 * 1000
 
-	if size and maxsz >= 1 and size > math.min(maxsz, 1024 * 1024 * 1024) then
+	if maxsz >= 1 and size > math.min(maxsz, 1024 * 1024 * 1024) then
 		dbg("NeedHTTPGMA", "MAXSIZE", skip_maxsize and "OVERRIDE" or "",  string.NiceSize(size))
 
 		if not skip_maxsize then
@@ -946,11 +997,23 @@ function coFetchGMA(download_info, pl, mdl)
 	local path = "data/" .. path_DATA
 
 	local ok, err = GMABlacklist(path)
-	if not ok and err == 'notgma' and TestLZMA(path) then
-		local newpath, err = coDecompress(path)
+	local unpacked_size, lzma_err
+	if not ok and err == 'notgma' then
+		unpacked_size, lzma_err = LZMASize(path)
+		if lzma_err == 'lzma-nosize' then return nil, lzma_err end
+	end
+	if unpacked_size then
+		-- the size limit is about the outfit, not about how well it compresses
+		local maxsize = OutfitMaxSize()
+		if maxsize >= 1 and unpacked_size > maxsize and not skip_maxsize then
+			dbg("NeedHTTPGMA", "MAXSIZE unpacked", string.NiceSize(unpacked_size))
+			return nil, "oversize"
+		end
+
+		local newpath, decompress_err = coDecompress(path)
 		if not newpath then
-			dbge("NeedWS", download_info, "fail", err)
-			return nil, err or "decompress"
+			dbge("NeedHTTPGMA", download_info, "fail", decompress_err)
+			return nil, decompress_err or "decompress"
 		end
 		path = newpath
 
@@ -961,7 +1024,7 @@ function coFetchGMA(download_info, pl, mdl)
 
 	if not ok then
 		dbge("NeedHTTPGMA", "GMABlacklist", download_info, "->", err)
-		return
+		return nil, err or "notgma"
 	end
 
 	local gma_f = file.Open(path, 'rb', 'MOD')
@@ -974,7 +1037,7 @@ function coFetchGMA(download_info, pl, mdl)
 			if IsTitleNSFW(http_title or "") then
 				gma_f:Close()
 				dbg("NeedHTTPGMA", "NSFW title", download_info, "->", http_title)
-				return
+				return nil, "blocked title"
 			end
 		end
 		gma_f:Close()
@@ -1002,6 +1065,7 @@ function coFetchGMA(download_info, pl, mdl)
 		if not has then
 			-- TODO: Make enforced
 			local bad = extra.potential[mdl] or extra.discards[mdl]
+			RecordRejectedRequest(download_info, mdl, bad)
 			if bad then
 				dbge("NeedHTTPGMA", download_info, path, "requested mdl was discarded", mdl)
 				--			elseif GMAHasFile()
@@ -1013,7 +1077,7 @@ function coFetchGMA(download_info, pl, mdl)
 
 	if ShouldStripLuaFromDownloads() then
 		local target_id = sha1:sub(1, 32)
-		local fd = file.Open(path_DATA, 'rb', 'DATA')
+		local fd = file.Open(path, 'rb', 'MOD') -- not path_DATA, that one may be compressed
 		if not fd then
 			return false, "no file"
 		end
@@ -1028,15 +1092,21 @@ function coFetchGMA(download_info, pl, mdl)
 			dbg("gma.rebuild_nolua", "No rebuild necessary or possible")
 		else
 			dbge("gma.rebuild_nolua", err, err2)
-			return
+			return nil, "gmarebuild", err
 		end
 	end
 
 	if not path or path == true then return path end
 
-	local ret = { path = path, sha1 = sha1 }
+	local ret = { path = path, sha1 = sha1, downloaded_path = "data/" .. path_DATA }
 	http_downloaded[download_info] = ret
 	return ret
+end
+
+-- The file as it was downloaded this session, before unpacking or stripping Lua
+function GetDownloadedHTTPGMA(url)
+	local ret = http_downloaded[url]
+	return ret and ret.downloaded_path
 end
 
 function NeedHTTPGMA(download_info, pl, mdl)
@@ -1056,27 +1126,3 @@ function NeedHTTPGMA(download_info, pl, mdl)
 
 	return true
 end
-
---[[
-co(function()
-	Msg"no children:"
-	PrintTable(GetQueryUGCChildren '1100368137')
-	Msg"1 children:"
-	PrintTable(GetQueryUGCChildren '848953556')
-	Msg"2 children:"
-	PrintTable(GetQueryUGCChildren '918084741')
-	Msg"no exist:"
-	PrintTable(GetQueryUGCChildren '123')
-end)
-
-no children:{
-}
-1 children:{
-	[1] = "757604550",
-}
-2 children:{
-	[1] = "757604550",
-	[2] = "775573383",
-}
-no exist:false
-]]

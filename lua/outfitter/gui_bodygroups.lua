@@ -1,10 +1,5 @@
-local Tag = 'outfitter'
-
--- lua_openscript_cl srv/outfitter/lua/outfitter/ui.lua;lua_openscript_cl srv/outfitter/lua/outfitter/gui.lua;outfitter_open
-
+local Tag = "outfitter"
 module(Tag, package.seeall)
-
-
 
 local RADIO_FONT = "BudgetLabel"
 
@@ -110,7 +105,7 @@ function PANEL:AddOption(description, letter)
 
 	local pnl = vgui.CreateFromTable(radiobtn, self, 'radiolist')
 	pnl.n = n
-	pnl:SetDescription(description == "" and Loc("outfitter_bg_disable") or description)
+	pnl:SetDescription(description == "" and L("outfitter_bg_none") or description)
 	pnl:Dock(TOP)
 	pnl:DockMargin(2, 1, 2, 1)
 
@@ -119,10 +114,12 @@ function PANEL:AddOption(description, letter)
 	return n, pnl
 end
 
-function PANEL:SetChecked(n)
+-- silent: only show n as checked (initial state), don't fire OnSelected
+function PANEL:SetChecked(n, silent)
 	for k, v in next, self.radios do
 		v:SetChecked(k == n)
 	end
+	if silent then return end
 	self:OnSelected(n)
 end
 
@@ -139,7 +136,7 @@ function PANEL:PerformLayout(w, h)
 	self:SetTall(t)
 end
 
-vgui.Register('OFRadioBatton', PANEL, "EditablePanel")
+vgui.Register('OFRadioButton', PANEL, "EditablePanel")
 
 local PrettyName = function(name)
 	name = name and name:gsub("%.smd$", "") or ""
@@ -176,7 +173,8 @@ function PANEL:Refresh()
 	local parts = a:BodyPartsEx()
 	self.parts = parts
 
-	self.skins = a:ParseSkins()
+	self.skins = a:ParseSkins() or {}
+    a:Close()
 
 	self:CreatePanels()
 	self:InvalidateLayout()
@@ -199,26 +197,29 @@ function PANEL:OnSelected(part, n)
 end
 
 function PANEL:CreatePanels()
-	-- skin
-	local r = self:Add("OFRadioBatton")
-	r.OnSelected = function(r, setskin_id)
+	local pl = LocalPlayer()
+	local on_model = pl:GetModel() == self.model
+
+	-- skin (option n is skin n - 1)
+	local r = self:Add("OFRadioButton")
+	r.OnSelected = function(r, n)
+		local setskin_id = n - 1
 		RunConsoleCommand("outfitter_skin_set", tostring(setskin_id))
 		LocalPlayer().outfitter_skin = setskin_id
 	end
 
-	r:SetText("#skin")
+	r:SetText("#outfitter_skin")
 	r:Dock(TOP)
 	r:SizeToContents()
 
 	for id, skindata in pairs(self.skins) do
-		local skinname = skindata[1][1]
-		if not skinname or skinname == "" or skinname:lower() == "skin" then
-			skinname = Loc("outfitter_skin_n", id)
-		end
-		r:AddOption(skinname, tostring(id - 1))
+		local name = skindata[1] and skindata[1][1]
+        if not name or name == "" or name:lower() == "skin" then name = L("outfitter_skin_n", id) end
+        r:AddOption(name, tostring(id - 1))
 	end
 
-	r:SetChecked(LocalPlayer().outfitter_skin or 1)
+	local skin = on_model and pl:GetSkin() or (pl.outfitter_skin or 0)
+	r:SetChecked(skin + 1, true)
 
 	local divider = self:Add("EditablePanel")
 	divider:SetSize(1, 16)
@@ -227,9 +228,9 @@ function PANEL:CreatePanels()
 	local activeBodyGroups = LocalPlayer().outfitter_bodygroups or {}
 
 	for k, part in next, self.parts do
-		if #part.models < 2 then continue end
+		if #part.models >= 2 then
 
-		local r = self:Add("OFRadioBatton")
+		local r = self:Add("OFRadioButton")
 		r.OnSelected = function(r, n) self:OnSelected(part, n - 1) end
 
 		r:SetText(PrettyName(part.name))
@@ -241,10 +242,14 @@ function PANEL:CreatePanels()
 			if name ~= "" then
 				n = n + 1
 			end
-			local n, pnl = r:AddOption(name == "" and Loc("outfitter_bg_disable") or name, name == "" and "" or n)
+			r:AddOption(name == "" and L("outfitter_bg_none") or name, name == "" and "" or n)
 		end
 
-		r:SetChecked((activeBodyGroups[part.name] or 0) + 1)
+		-- show what is actually worn (autowear only restores the bodygroup data, not activeBodyGroups)
+		local current = on_model and pl:GetBodygroup(k - 1) or (activeBodyGroups[part.name] or 0)
+		part.n = current
+		r:SetChecked(current + 1, true)
+		end
 	end
 end
 
@@ -259,95 +264,3 @@ function PANEL:PerformLayout()
 end
 
 bodygroups_factor = vgui.RegisterTable(PANEL, "EditablePanel")
-
-
-
-function GUIOpenBodyGroupOverlay(owner, mdl)
-	if not mdl then
-		local l = UIGetMDLList()
-		if not l then return end
-		--print(l)
-		local chosen = UIGetChosenMDL()
-		if not chosen then return false end
-		--print(chosen)
-		mdl = l[chosen]
-		if not mdl then return false end
-		mdl = mdl.Name
-
-		if not mdl then return false end
-		if not file.Exists(mdl, 'workshop') and not file.Exists(mdl, 'GAME') then return false end
-	end
-
-	dbg("GUIOpenBodyGroupOverlay", mdl)
-
-	local frame = vgui.Create('DFrame', nil, 'bodygroups selector')
-	frame:SetDraggable(false)
-	frame:SetSizable(false)
-	frame:SetScreenLock(true)
-	frame:SetDeleteOnClose(true)
-	frame:SetTitle(Loc("outfitter_bg_title"))
-	frame:ShowCloseButton(false)
-	frame:SetIcon('icon16/group_edit.png')
-	frame.pnlOwner = owner
-	frame:MakePopup()
-	frame:RequestFocus()
-	function frame:Think()
-		if not self.fframe then
-			self.fframe = true
-			return
-		end
-
-		if not self:IsActive() then
-			print "noactive"
-			self:Remove()
-			return
-		end
-		if self.pnlOwner and (not self.pnlOwner:IsValid() or not self.pnlOwner:IsVisible()) then
-			self:Remove()
-			print "noparent"
-			return
-		end
-		local x, y = self:GetPos()
-
-		local w, h = self:GetSize()
-		local sw, sh = ScrW(), ScrH()
-		local nx, ny = (x + w) > sw and (sw - w) or x,
-			(y + h) > sh and (sh - h) or y
-		if x ~= nx or y ~= ny then
-			self:SetPos(nx, ny)
-		end
-	end
-
-	local W, H = 250, 400 -- TODO: Autoscale GUI
-	frame:SetSize(W, H)
-	frame:SetPos(gui.MousePos())
-	timer.Simple(60, function()
-		if IsValid(frame) then frame:Remove() end
-	end)
-
-	local orig_mdl = LocalPlayer().original_model or LocalPlayer():GetModel()
-	local info = util.GetModelInfo(orig_mdl)
-	local skinCount = info and info.SkinCount or 0
-	if skinCount < 2 then
-		local warn = vgui.Create('DLabel', frame)
-		warn:Dock(TOP)
-		warn:DockMargin(4, 4, 4, 0)
-		warn:SetWrap(true)
-		warn:SetAutoStretchVertical(true)
-		warn:SetTextColor(Color(226, 85, 85))
-		warn:SetFont("BudgetLabel")
-		local msg = Loc("outfitter_skin_tip")
-		if _G.pac then msg = msg .. "\n" .. Loc("outfitter_skin_pac") end
-		warn:SetText(msg)
-	end
-
-	local scrollpanel = vgui.Create('DScrollPanel', frame)
-	scrollpanel:Dock(FILL)
-
-	local bodygrouper = vgui.CreateFromTable(bodygroups_factor, scrollpanel)
-	bodygrouper:Dock(TOP)
-	bodygrouper:SetModel(mdl)
-	return true
-end
-
---GUIOpenBodyGroupOverlay()

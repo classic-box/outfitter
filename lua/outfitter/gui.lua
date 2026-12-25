@@ -1,477 +1,7 @@
 local Tag = 'outfitter'
 local NTag = 'OF'
-
--- lua_openscript_cl srv/outfitter/lua/outfitter/ui.lua;lua_openscript_cl srv/outfitter/lua/outfitter/gui.lua;outfitter_open
-
 module(Tag, package.seeall)
-local NOUI = OUTFITTER_NO_UI
-
-local outfitter_gui_focusdim = CreateClientConVar("outfitter_gui_focusdim", "0", true, false, "Dim GUI when mouse leaves window")
-local outfitter_debug_cefcheck = CreateClientConVar("outfitter_debug_cefcheck", "1", true, false, "Check if the CEF/H.264 codec is installed; if not, open pasted URLs in the Steam overlay instead of mounting them")
-
-local cef_codec_checked
-local cef_codec_available
-local cef_callbacks
-
-local function CEFCodecCheckFinish()
-	if not cef_callbacks then return end
-	local cbs = cef_callbacks
-	cef_callbacks = nil
-	for _, cb in ipairs(cbs) do
-		cb(cef_codec_available)
-	end
-end
-
-local function RunCEFCodecCheck()
-	if not (BRANCH == "x86-64" or system.IsWindows()) then
-		cef_codec_available = false
-		CEFCodecCheckFinish()
-		return
-	end
-
-	local panel = vgui.Create("DHTML", nil, "outfitter_cef_codec_check")
-	panel:SetSize(32, 32)
-	panel:SetKeyboardInputEnabled(false)
-	panel:SetMouseInputEnabled(false)
-	panel.Paint = function() return true end
-
-	panel.RemoveWhileHidden = function()
-		if not IsValid(panel) then return end
-		panel:SetVisible(false)
-		panel:Remove()
-	end
-
-	local timeout_timer = "outfitter_cef_codec_check_timeout"
-	timer.Create(timeout_timer, 8, 1, function()
-		if cef_codec_available == nil then
-			cef_codec_available = false
-			panel:RemoveWhileHidden()
-			CEFCodecCheckFinish()
-		end
-	end)
-
-	panel:SetHTML("")
-
-	panel.OnDocumentReady = function()
-		if cef_codec_available ~= nil then
-			panel:RemoveWhileHidden()
-			return
-		end
-		panel:AddFunction("gmod", "getCodecStatus", function(codecStatus)
-			if cef_codec_available ~= nil then return end
-			timer.Remove(timeout_timer)
-			cef_codec_available = tobool(codecStatus)
-			panel:RemoveWhileHidden()
-			CEFCodecCheckFinish()
-		end)
-		panel:QueueJavascript([[gmod.getCodecStatus(document.createElement("video").canPlayType('video/mp4; codecs="avc1.42E01E, mp4a.40.2"') == "probably")]])
-	end
-end
-
-function CheckCEFCodec(cb)
-	if cef_codec_available ~= nil then
-		if cb then cb(cef_codec_available) end
-		return
-	end
-	if cb then
-		cef_callbacks = cef_callbacks or {}
-		cef_callbacks[#cef_callbacks + 1] = cb
-	end
-	if not cef_codec_checked then
-		cef_codec_checked = true
-		RunCEFCodecCheck()
-	end
-end
-
-hook.Add("PreRender", Tag, function()
-	hook.Remove("PreRender", Tag)
-	CheckCEFCodec()
-end)
-
--- GUIWantChangeModel
-local PANEL = {}
-
-local matUp = Material "icon16/arrow_up.png"
-
-local function WorkshopBrowseURL(str)
-	local url = 'http://steamcommunity.com/workshop/browse/?appid=4000&searchtext=playermodel&childpublishedfileid=0&browsesort=trend&section=readytouseitems&requiredtags%5B%5D=Model'
-	if str then
-		str = tostring(str)
-		str = #str > 0 and str
-		if str then
-			str = string.urlencode and string.urlencode(str) or str
-			url = 'http://steamcommunity.com/workshop/browse/?appid=4000&searchtext=playermodel+' ..
-			str .. '&childpublishedfileid=0&browsesort=trend&section=readytouseitems&requiredtags%5B%5D=Model'
-		end
-	end
-	return url
-end
-
-function PANEL:Init()
-	local txt = vgui.Create('DLabel', self, 'msg')
-	txt:Dock(TOP)
-	txt:SetText "#outfitter_urlmsg"
-	local b = vgui.Create('DButton', self.top, 'choose button')
-
-	self.chooseb = b
-	b:Dock(RIGHT)
-	b:SetIcon("icon16/accept.png")
-	b:SetText "#select_character"
-	b:SizeToContents()
-
-	b:SetWidth(math.min(b:GetSize(), 256) + 32)
-	b:SetEnabled(false)
-	b:SetZPos(100)
-	b:SetCookieName("ofchoosewsbutn")
-	b.hideusehint = b:GetCookie("hideusehint")
-	b:NoClipping(false)
-	b.PaintOver = function(b, w, h)
-		if b:IsEnabled() then
-			DisableClipping(true)
-
-			surface.SetDrawColor(30, 255, 0, 30)
-			surface.DrawRect(0, 0, w, h)
-			surface.SetDrawColor(66, 255, 22, 255 * .5 + 255 * .3 * (math.sin(RealTime() * 7) > 0.3 and 1 or -1))
-			surface.SetDrawColor(66, 255, 22, 255 * .5 + 255 * .3 * (math.sin(RealTime() * 7) > 0.3 and 1 or -1))
-
-			surface.DrawOutlinedRect(-1, -1, w + 2, h + 2)
-			surface.DrawOutlinedRect(0, 0, w, h)
-
-
-			surface.SetDrawColor(255, 255, 255, 255)
-			surface.SetMaterial(matUp)
-			local sz = 32
-			surface.DrawTexturedRect(w * .5 - sz * .5, h - 2 + math.sin(RealTime() * 7) * 4, sz, sz)
-
-			DisableClipping(false)
-		end
-	end
-
-	b.DoClick = function(b, mc)
-		b.hideusehint = true
-		b:SetCookie("hideusehint", '1')
-		self:WSChoose()
-	end
-	self:GetBrowser():AddFunction("gmod", "wssubscribe", function() self:WSChoose() end)
-end
-
-function PANEL:WSChoose()
-	self:Hide()
-	if self.chosen_id then
-		surface.PlaySound "npc/vort/claw_swing1.wav"
-		UIChoseWorkshop(self.chosen_id, self.returntoui, true)
-	end
-end
-
-function PANEL:LoadedURL(url, title)
-	self.BaseClass.LoadedURL(self, url, title)
-	if not url or url == "" then return end
-
-	-- sharedfiles/filedetails/?id=422403917&searchtext=playermodel
-
-	local id = UrlToWorkshopID(url)
-	self.chooseb:SetEnabled(id and true or false)
-	self.chosen_id = tonumber(id)
-	--print(id)
-end
-
-function PANEL:InjectScripts(browser)
-	--dbg("Injecting browser code",browser or "NOBROWSER")
-	browser:QueueJavascript [[
-
-			function SubscribeItem() {
-				gmod.wssubscribe();
-			};
-
-			setTimeout(function() {
-				function SubscribeItem() {
-					gmod.wssubscribe();
-				};
-
-				var sub = document.getElementById("SubscribeItemOptionAdd");
-				if (sub) {
-					sub.innerText = "Select";
-				};
-			}, 0);
-
-		]]
-end
-
-function PANEL:Show(str, returntoui)
-	self.returntoui = returntoui
-
-	local dourl = not self.already_loaded
-	self.already_loaded = true
-
-	local url = WorkshopBrowseURL(str)
-
-	if dourl then
-		self:OpenURL(url)
-	end
-	self.BaseClass.Show(self)
-end
-
-function PANEL:CheckEntryURLChange()
-	if self.chooseb:IsEnabled() then return end
-	local txt = self.entry and self.entry:GetValue()
-	if not txt then return end
-	if txt ~= self.lasttextobserved then
-		self.lasttextobserved = txt
-		local id = UrlToWorkshopID(txt)
-		--print("checked entry, found",id,"from",txt)
-		self.chooseb:SetEnabled(id and true or false)
-		self.chosen_id = tonumber(id)
-	end
-end
-
-function PANEL:Think()
-	self.BaseClass.Think(self)
-	self:CheckEntryURLChange()
-end
-
-vgui.Register(Tag, PANEL, 'custombrowser')
-
-m_vModelDlg = NULL
-function GUIWantChangeModel(str, returntoui)
-	local openbrowser = function()
-		if not ValidPanel(m_vModelDlg) then
-			local d = vgui.Create(Tag, nil, Tag)
-			m_vModelDlg = d
-		end
-
-		m_vModelDlg:Show(str, returntoui)
-
-		return m_vModelDlg
-	end
-	if not outfitter_debug_cefcheck:GetBool() then
-		return openbrowser()
-	end
-	CheckCEFCodec(function(codec_ok)
-		if codec_ok then
-			openbrowser()
-		else
-			dbg("CEF codec not installed, opening workshop in Steam overlay")
-			gui.OpenURL(WorkshopBrowseURL(str), true)
-			if returntoui then
-				GUIOpen()
-			end
-		end
-	end)
-end
-
-function GUIReviewDependencies(graph, dependency_manifest, cb)
-	local text_color = Color(20, 20, 20)
-	local unavailable_color = Color(125, 35, 35)
-	local status_ok_color = Color(20, 95, 35)
-	local status_error_color = Color(135, 25, 25)
-
-	local function paint_frame(_, w, h)
-		surface.SetDrawColor(238, 238, 238, 255)
-		surface.DrawRect(0, 0, w, h)
-		surface.SetDrawColor(210, 210, 210, 255)
-		surface.DrawRect(0, 0, w, 24)
-		surface.SetDrawColor(70, 70, 70, 255)
-		surface.DrawOutlinedRect(0, 0, w, h)
-	end
-
-	local function set_check_text_color(check, color)
-		check:SetTextColor(color)
-		if check.Label then check.Label:SetTextColor(color) end
-	end
-
-	local frame = vgui.Create('DFrame', nil, 'dependency selector')
-	frame:SetDeleteOnClose(true)
-	frame:SetTitle(Loc("outfitter_dep_title"))
-	frame:SetIcon('icon16/bricks.png')
-	frame:SetSize(math.min(ScrW() - 64, 720), math.min(ScrH() - 64, 560))
-	frame.Paint = paint_frame
-	frame:Center()
-	frame:MakePopup()
-
-	local selected = {}
-	local normalized = NormalizeDependencyManifest(dependency_manifest)
-	if normalized then
-		for _, id in next, normalized.dependencies do
-			if graph.nodes[id] and not graph.nodes[id].error and id ~= graph.root then
-				selected[id] = true
-			end
-		end
-	else
-		for _, id in next, graph.order do
-			if not graph.nodes[id].error then
-				selected[id] = true
-			end
-		end
-	end
-
-	local finished
-	local function finish(manifest)
-		if finished then return end
-		finished = true
-		cb(manifest)
-		frame:Remove()
-	end
-
-	frame.OnClose = function()
-		finish(false)
-	end
-
-	local info = frame:Add("DLabel")
-	info:Dock(TOP)
-	info:DockMargin(8, 8, 8, 4)
-	info:SetWrap(true)
-	info:SetAutoStretchVertical(true)
-	info:SetTextColor(text_color)
-	info:SetText("#outfitter_depinfo")
-
-	local status = frame:Add("DLabel")
-	status:Dock(BOTTOM)
-	status:DockMargin(8, 4, 8, 4)
-	status:SetTall(22)
-
-	local buttons = frame:Add("EditablePanel")
-	buttons:Dock(BOTTOM)
-	buttons:DockMargin(8, 4, 8, 8)
-	buttons:SetTall(28)
-
-	local cancel = buttons:Add("DButton")
-	cancel:Dock(LEFT)
-	cancel:SetWide(80)
-	cancel:SetText("#dialog.cancel")
-	cancel:SetImage("icon16/cancel.png")
-	cancel.DoClick = function()
-		finish(false)
-	end
-
-	local none = buttons:Add("DButton")
-	none:Dock(RIGHT)
-	none:SetWide(190)
-	none:SetText("#outfitter_depcontwo")
-	none:SetImage("icon16/delete.png")
-	none.DoClick = function()
-		finish(MakeDependencyManifest())
-	end
-
-	local accept = buttons:Add("DButton")
-	accept:Dock(RIGHT)
-	accept:DockMargin(0, 0, 4, 0)
-	accept:SetWide(190)
-	accept:SetImage("icon16/accept.png")
-
-	local scroll = frame:Add("DScrollPanel")
-	scroll:Dock(FILL)
-	scroll:DockMargin(8, 4, 8, 4)
-
-	local list = scroll:Add("DListLayout")
-	list:Dock(TOP)
-
-	local function selected_manifest()
-		local dependencies = {}
-		for _, id in next, graph.order do
-			if selected[id] then
-				dependencies[#dependencies + 1] = id
-			end
-		end
-
-		return MakeDependencyManifest(dependencies)
-	end
-
-	local function selected_size()
-		local root = graph.nodes[graph.root]
-		local size = root and root.size or 0
-		local dependency_size = 0
-		local count = 0
-		for id in next, selected do
-			if selected[id] then
-				local node = graph.nodes[id]
-				local node_size = node and node.size or 0
-				dependency_size = dependency_size + node_size
-				size = size + node_size
-				count = count + 1
-			end
-		end
-		return size, dependency_size, count
-	end
-
-	local function refresh()
-		local size, dependency_size, count = selected_size()
-		local maxsize = OutfitMaxSize()
-		local oversize = maxsize > 0.1 and size > maxsize
-
-		if maxsize > 0.1 then
-			status:SetText(Loc("outfitter_dep_status", count, string.NiceSize(dependency_size),
-				string.NiceSize(size), string.NiceSize(maxsize)))
-		else
-			status:SetText(Loc("outfitter_dep_status_nolimit", count, string.NiceSize(dependency_size),
-				string.NiceSize(size)))
-		end
-		status:SetTextColor(oversize and status_error_color or status_ok_color)
-		accept:SetText(Loc(oversize and "outfitter_dep_accept_raise" or "outfitter_dep_accept"))
-	end
-
-	local seen = {}
-	local function add_dependency(id, depth)
-		if seen[id] then return end
-		seen[id] = true
-
-		local node = graph.nodes[id]
-		if not node or id == graph.root then return end
-
-		local row = list:Add("EditablePanel")
-		row:SetTall(28)
-
-		local open = row:Add("DButton")
-		open:Dock(RIGHT)
-		open:SetWide(34)
-		open:SetText("")
-		open:SetImage("icon16/world.png")
-		open:SetTooltip("#outfitter_openws")
-		open.DoClick = function()
-			gui.OpenURL("https://steamcommunity.com/sharedfiles/filedetails/?id=" .. id)
-		end
-
-		local check = row:Add("DCheckBoxLabel")
-		check:Dock(FILL)
-		check:DockMargin(math.max(0, depth - 1) * 16, 2, 4, 2)
-		local text = ("%s [%s] (%s)"):format(node.title or Loc("outfitter_dep_unknown"), id, string.NiceSize(node.size))
-		if node.error then
-			text = text .. " - " .. Loc("outfitter_dep_unavailable", tostring(node.error))
-		end
-		check:SetText(text)
-		check:SetTooltip(node.error and Loc("outfitter_dep_unavailable_tip", tostring(node.error)) or Loc("outfitter_dep_workshop_tip", id))
-		check:SetChecked(selected[id] and true or false)
-		check:SetEnabled(not node.error)
-		set_check_text_color(check, node.error and unavailable_color or text_color)
-		check.OnChange = function(_, value)
-			selected[id] = value and true or nil
-			refresh()
-		end
-
-		for _, child in next, node.children do
-			add_dependency(child, depth + 1)
-		end
-	end
-
-	for _, child in next, graph.nodes[graph.root].children do
-		add_dependency(child, 1)
-	end
-
-	accept.DoClick = function()
-		local size = selected_size()
-		local maxsize = OutfitMaxSize()
-		if maxsize > 0.1 and size > maxsize then
-			outfitter_maxsize:SetInt(math.ceil(size / 1000 / 1000))
-		end
-		finish(selected_manifest())
-	end
-
-	refresh()
-end
-
--- GUIOpen
-
-
-
+CreateClientConVar("outfitter_gui_focusdim", "0", true, false, "Dim GUI when mouse leaves window")
 local PANEL = {}
 function PANEL:Init()
 	local leftscroll = self:Add('DScrollPanel', 'settings')
@@ -532,9 +62,6 @@ function PANEL:Init()
 		b:SetPlaceholderText("https://steamcommunity.com/sharedfiles/filedetails/?id=1234")
 
 		local function SubmitURL(url, hidegui)
-			if url == "puze" then
-				url = "https://g2cf.metastruct.net/delme/puze.gma"
-			end
 			local wsid = UrlToWorkshopID(url, true)
 			dbg("GUI", "UrlToWorkshopID", url, wsid)
 			if wsid then
@@ -543,12 +70,9 @@ function PANEL:Init()
 				hidegui()
 			else
 				if IsHTTPURL(url) then
-					if AllowedHTTPURL(url) then
+					if CheckOwnHTTPURL(url) then
 						hidegui()
 						UIChoseHTTPGMA(url, true)
-					else
-						chat.AddText(Loc("outfitter_warnlist"))
-						surface.PlaySound "common/warning.wav"
 					end
 				else
 					dbg("Not HTTP URL", url)
@@ -563,10 +87,10 @@ function PANEL:Init()
 			local submit = function()
 				SubmitURL(url, hidegui)
 			end
-			if UrlToWorkshopID(url, true) then
+			if UrlToWorkshopID(url, true) or IsDirectGMAURL(url) then
 				return submit()
 			end
-			if not outfitter_debug_cefcheck:GetBool() then
+			if not GetConVar(Tag .. "_debug_cefcheck"):GetBool() then
 				return submit()
 			end
 			CheckCEFCodec(function(codec_ok)
@@ -606,7 +130,7 @@ function PANEL:Init()
 			local dependency_manifest, err = coUIReviewDependencies(wsid, UIGetDependencyManifest())
 			if dependency_manifest == false then return end
 			if not dependency_manifest then
-				return UIError(Loc("outfitter_err_depreview", tostring(err)))
+				return UIError("Dependency review failed: " .. tostring(err))
 			end
 
 			UIApplyDependencyManifest(dependency_manifest)
@@ -630,7 +154,6 @@ function PANEL:Init()
 			surface.PlaySound "common/warning.wav"
 		end
 	end
-	--TODO : OnRowRightClick
 
 	mdllist.PaintOver = function(b, w, h)
 		if next(mdllist:GetLines()) and not mdllist:GetSelectedLine() then
@@ -658,7 +181,7 @@ function PANEL:Init()
 	sheet:AddSheet("#spawnmenu.utilities.settings", settingswrap, "icon16/cog.png")
 	local blocklistPanel = self:Add("DPanel")
 	self.blocklistPanel = blocklistPanel
-	sheet:AddSheet(Loc("outfitter_tab_blocklist"), blocklistPanel, "icon16/stop.png")
+	sheet:AddSheet("#outfitter_tab_blocklist", blocklistPanel, "icon16/stop.png")
 	local infopanel = self:Add("EditablePanel")
 	self.infopanel = infopanel
 	infopanel.Think = function()
@@ -671,7 +194,7 @@ function PANEL:Init()
 		p:Dock(FILL)
 	end
 	infopanel:Dock(FILL)
-	sheet:AddSheet(Loc("outfitter_tab_info"), infopanel, "icon16/information.png")
+	sheet:AddSheet("#outfitter_tab_info", infopanel, "icon16/information.png")
 
 	local function AddS(itm, b)
 		local c = vgui.Create(itm, settingspnl, b)
@@ -749,7 +272,7 @@ function PANEL:Init()
 
 	mdlhist:Dock(FILL)
 	mdlhist.OnRowSelected = function(mdlhist, n, itm)
-		local dat = GUIGetHistory()[n]
+		local dat = UIGetHistory()[n]
 		if not dat then return end
 		if not self:WantOutfitMDL(unpack(dat)) then
 			surface.PlaySound "common/warning.wav"
@@ -770,7 +293,7 @@ function PANEL:Init()
 
 	b:SetText("#gameui_clearbutton")
 	b.DoClick = function()
-		GUIClearHistory()
+		UIClearHistory()
 	end
 	b:DockMargin(0, 5, 0, 0)
 	b:SetImage 'icon16/bin.png'
@@ -853,6 +376,12 @@ function PANEL:Init()
 	slider:SetConVar(Tag .. '_maxsize')
 	local sld_dl = slider
 
+	local hint = AddS("DLabel")
+	hint:SetText(OutfitDefaultMaxSizeText())
+	hint:SetDark(true)
+	hint:SizeToContents()
+	hint:DockMargin(1, 2, 1, 1)
+
 	local check = AddS("DCheckBoxLabel")
 	check:SetConVar(Tag .. "_allow_dependencies")
 	check:SetText("#outfitter_allow_wsdeps")
@@ -889,6 +418,8 @@ function PANEL:Init()
 	check:DockMargin(1, 4, 1, 1)
 	local d_7 = check
 
+	check:DockMargin(1, 4, 1, 1)
+
 	local check = AddS("DCheckBoxLabel")
 	check:SetConVar(Tag .. "_gui_focusdim")
 	check:SetText("#outfitter_dimgui")
@@ -897,16 +428,15 @@ function PANEL:Init()
 	check:DockMargin(1, 4, 1, 1)
 
 	hr()
-	local check = AddS("DCheckBoxLabel")
-	check:SetConVar(Tag .. "_allow_http_test")
-	check:SetText("#outfitter_outsidews")
-	check:SetTooltip [[#outfitter_outsidewstip]]
-	check:SizeToContents()
+	local label = AddS("DLabel")
+	label:SetText("#outfitter_httpwarn_title")
+	label:SetDark(true)
+	label:SizeToContents()
+	label:DockMargin(1, 4, 1, 1)
 
-	check:DockMargin(1, 4, 1, 1)
-
-
-
+	local combo = AddS("DComboBox")
+	SetupHTTPModeCombo(combo)
+	combo:DockMargin(1, 1, 1, 1)
 
 	local check = AddS("DCheckBoxLabel")
 	check:SetConVar(Tag .. "_allow_unsafe_http")
@@ -915,6 +445,13 @@ function PANEL:Init()
 	check:SizeToContents()
 
 	check:DockMargin(1, 4, 1, 1)
+
+	local check = AddS("DButton")
+	check:SetText("#outfitter_compress")
+	check:SetTooltip("#outfitter_compresstip")
+	check:SetImage 'icon16/compress.png'
+	check:DockMargin(1, 4, 1, 1)
+	check.DoClick = UIOpenCompressMenu
 
 	hr()
 
@@ -966,14 +503,6 @@ function PANEL:Init()
 	check:SetText("#outfitter_dlnotif")
 	check:SizeToContents()
 	check:SetTooltip [[#outfitter_dlnotiftip]]
-
-	check:DockMargin(1, 4, 1, 1)
-
-	local check = AddS("DCheckBoxLabel")
-	check:SetConVar(Tag .. "_info_hud")
-	check:SetText("#outfitter_ofitinfocontext")
-	check:SizeToContents()
-	check:SetTooltip [[#outfitter_ofitinfocontexttip]]
 
 	check:DockMargin(1, 4, 1, 1)
 
@@ -1032,10 +561,14 @@ function PANEL:Init()
 		m:AddOption("#makepersistent", function()
 			SetAutowear()
 		end):SetIcon 'icon16/vcard_edit.png'
-		m:AddOption("#vgui_htmlreload", function()
+		local saved = GetAutowear()
+		local opt = m:AddOption("#outfitter_loadsaved", function()
 			if co.make() then return end
 			coDoAutowear()
-		end):SetIcon 'icon16/transmit_go.png'
+		end)
+		opt:SetIcon 'icon16/transmit_go.png'
+		opt:SetEnabled(saved and true or false)
+		opt:SetTooltip(saved and L("outfitter_loadsavedtip", MDLToUI(saved.mdl)) or L"outfitter_loadsavednone")
 		m:Open()
 	end
 	b:SetImage 'icon16/disk.png'
@@ -1054,7 +587,7 @@ function PANEL:Init()
 	b:SetText("#gameui_submit")
 	b:SetTooltip [[#outfitter_broadcastof]]
 	b.DoClick = function()
-		GUIBroadcastMyOutfit()
+		UIBroadcastMyOutfit()
 		b._set_enabled = false
 		self:GetParent():Hide()
 	end
@@ -1088,8 +621,7 @@ function PANEL:Init()
 	b:SizeToContents()
 	b.DoClick = function()
 		UICancelAll()
-		self:DoRefresh(trychoose_mdl)
-		--self:GetParent():Hide()
+
 	end
 	b:SetImage 'icon16/cancel.png'
 
@@ -1165,7 +697,7 @@ function PANEL:Init()
 	--------------------------------------------------
 end
 
-gui_readytosend = false
+
 local wanting = false
 local want_wsid
 local want_mdl
@@ -1205,29 +737,6 @@ function PANEL:WSChoose()
 	end
 end
 
-function GUIBroadcastMyOutfit()
-	local mdl, wsid = UIBroadcastMyOutfit()
-	if mdl and wsid then
-		co(function()
-			local self = GUIPanel()
-			--if self and self.lbl_chosen:IsValid() then
-			--	self.lbl_chosen:SetText( "Loading info..." )
-			--end
-
-
-
-			local info = co_steamworks_FileInfo(wsid)
-			local title = info.title
-			local self = GUIPanel()
-			--if self and self.lbl_chosen:IsValid() then
-			--	self.lbl_chosen:SetText( title or "" )
-			--end
-			if not title then return end
-			GUIAddHistory(wsid, title, mdl)
-		end)
-	end
-end
-
 local want_n
 local choosing
 function GUIChooseMDL(n)
@@ -1253,57 +762,6 @@ function GUIChooseMDL(n)
 		GUICheckTransmit()
 	end)
 	return mdl
-end
-
-function GUIClearHistory()
-	GUIDelHistory(-1)
-end
-
-local function SAVE(t)
-	local s = util.TableToJSON(t)
-	util.SetPData("0", Tag, s)
-end
-
-local function LOAD()
-	local s = util.GetPData("0", Tag, false)
-	if not s or s == "" or s == "nil" then return {} end
-	local t = util.JSONToTable(s)
-	return t or {}
-end
-
-local hist
-function GUIAddHistory(wsid, title, mdl)
-	if not title or not mdl or not wsid then return end
-	if not hist then
-		GUIGetHistory()
-	end
-	for k, v in next, hist do
-		local wsid2, mdl2 = v[1], v[2]
-		if wsid2 == wsid and mdl2 == mdl then return end
-	end
-
-	local t = { wsid, mdl, title }
-	table.insert(hist, t)
-	SAVE(hist)
-
-	GUIRefresh()
-
-	return t
-end
-
-function GUIGetHistory()
-	if not hist then hist = LOAD() end
-	return hist
-end
-
-function GUIDelHistory(n)
-	if n < 0 then table.Empty(hist) end
-	local ret = table.remove(hist, n)
-	SAVE(hist)
-
-	GUIRefresh()
-
-	return ret
 end
 
 function GUICheckTransmit()
@@ -1345,9 +803,8 @@ function PANEL:RefreshDependencyButton()
 
 		local has_dependencies = graph and graph.count > 0
 		button:SetEnabled(has_dependencies)
-		button:SetTooltip(has_dependencies and Loc("outfitter_review_deps") or
-			(graph and Loc("outfitter_deps_none") or
-				Loc("outfitter_deps_readfail", tostring(err))))
+		button:SetTooltip(has_dependencies and "#outfitter_review_deps" or
+			(graph and "#outfitter_deps_none" or L("outfitter_deps_readfail", err)))
 	end)
 end
 
@@ -1379,14 +836,9 @@ function PANEL:DoRefresh(trychoose_mdl)
 				local str = ("%s (%s)"):format(info.title, string.NiceSize(info.size or 0))
 				self.lbl_chosen:SetText(str)
 			end
-		elseif wsid and wsid:find("http") then -- it's a gma download
-			local ok, body, len, hdrs, code = co_head(wsid)
-			if ok then
-				self.lbl_chosen:SetText("#outfitter_badgma")
-			else
-				local size = hdrs and hdrs["Content-Length"] and tonumber(hdrs["Content-Length"])
-				self.lbl_chosen:SetText(Loc("outfitter_gma_headok", size and string.NiceSize(size) or Loc("outfitter_sizeunknown")))
-			end
+		elseif UIGetDownloadInfo() then
+ self.lbl_chosen:SetText(UIGetDownloadInfo())
+
 		end
 	end)
 
@@ -1399,33 +851,25 @@ function PANEL:DoRefresh(trychoose_mdl)
 
 	-- model list
 	local chosen
+	local current = UIGetChosenMDL()
 	for k, dat in next, mdllist or {} do
 		if trychoose_mdl and trychoose_mdl == dat.Name then
 			chosen = true
 		end
-		local pnl = self.mdllist:AddLine(dat.Name and MDLToUI(dat.Name) or "???")
+		local pnl = GUIModelLine(self.mdllist:AddLine(dat.Name and MDLToUI(dat.Name) or "???"), dat)
 
 		if chosen and chosen == true then
 			chosen = pnl
 		end
-	end
 
-	local extra = UIGetMDLListExtra()
-	if extra and extra.discards then
-		for k, dat in next, extra.discards or {} do
-			local pnl = self.mdllist:AddLine(dat.Name and MDLToUI(dat.Name) or "???")
-			pnl:SetTooltip(dat.error_player or dat.error_vvd or Loc("outfitter_invalidmdl"))
-			local Paint = pnl.Paint or function() end
-			pnl.Paint = function(pnl, w, h)
-				local r = Paint(pnl, w, h)
-				surface.SetDrawColor(240, 30, 30, 120)
-				surface.DrawRect(0, 0, w, h)
-				return r
-			end
+		if k == current then
+			pnl:SetSelected(true)
 		end
 	end
 
-	for _, v in next, GUIGetHistory() do
+	GUIAddRejectedLines(self.mdllist)
+
+	for _, v in next, UIGetHistory() do
 		local wsid, mdl, title = unpack(v)
 
 
@@ -1441,9 +885,9 @@ function PANEL:DoRefresh(trychoose_mdl)
 					gui.OpenURL(("https://steamcommunity.com/workshop/filedetails/?id=%d"):format(wsid))
 				end):SetIcon 'icon16/world.png'
 				m:AddOption("#gameui_delete", function()
-					for n, vv in next, GUIGetHistory() do
+					for n, vv in next, UIGetHistory() do
 						if vv == v then
-							GUIDelHistory(n)
+							UIDelHistory(n)
 							return
 						end
 					end
@@ -1576,7 +1020,7 @@ function PANEL:Init()
 			self.hadhover = true
 		end
 
-		local hasf = not outfitter_gui_focusdim:GetBool() or (hovered or not self.hadhover) or self.Dragging or
+		local hasf = not GetConVar(Tag .. "_gui_focusdim"):GetBool() or (hovered or not self.hadhover) or self.Dragging or
 		self.Sizing
 		if hasf ~= self.hierfocused then
 			self.hierfocused = hasf
@@ -1615,7 +1059,7 @@ function PANEL:OnMouseReleasedHook(mc)
 	local menu = DermaMenu()
 
 	if UIGetChosenMDL() and UIGetMDLList() and LocalPlayer().latest_want ~= UIGetMDLList()[UIGetChosenMDL()] then
-		menu:AddOption("#gameui_submit", function() GUIBroadcastMyOutfit() end):SetImage 'icon16/transmit.png'
+		menu:AddOption("#gameui_submit", function() UIBroadcastMyOutfit() end):SetImage 'icon16/transmit.png'
 	end
 
 	--menu:AddLine()
@@ -1677,10 +1121,9 @@ end
 
 local factory = vgui.RegisterTable(PANEL, 'DFrame')
 
-if this.m_vGUIDlg and ValidPanel(this.m_vGUIDlg) then
-	m_vGUIDlg:Remove()
-end
-
+local prev = rawget(_M, 'm_vGUIDlg')
+if ValidPanel(prev) then prev:Remove() end
+m_vGUIDlg = NULL
 
 function GUIPanel()
 	return ValidPanel(m_vGUIDlg) and m_vGUIDlg
@@ -1691,18 +1134,16 @@ function GUIRefresh()
 	if gui then gui:DoRefresh() end
 end
 
-local prev = rawget(_M, 'm_vGUIDlg')
-if ValidPanel(prev) then prev:Remove() end
-m_vGUIDlg = NULL
 local alerted
 function GUIOpen(_, trychoose_mdl)
 	if not ValidPanel(m_vGUIDlg) then
-		local d = vgui.CreateFromTable(factory, nil, Tag .. '_GUI')
-		m_vGUIDlg = d
+		m_vGUIDlg = vgui.CreateFromTable(factory, nil, Tag .. '_GUI')
 	end
 
-
 	m_vGUIDlg:Show(nil, trychoose_mdl)
+
+	-- show an outfit worn without going through the UI (autowear, api.apply, Lua refresh)
+	co(coUIAdoptCurrentOutfit)
 
 	if Derma_Message and not alerted and game.SinglePlayer() then
 		alerted = true
@@ -1712,31 +1153,6 @@ function GUIOpen(_, trychoose_mdl)
 	return m_vGUIDlg
 end
 
-if NOUI then return end
-concommand.Add(Tag .. '_open', function()
-	GUIOpen()
-end, nil, "Open the outfit selection GUI")
---RunConsoleCommand(Tag..'_open')
-
-
-
-
--- button --
-
-
-
-local icon = "icon64/outfitter.png"
-icon = file.Exists("materials/" .. icon, 'GAME') and icon or "icon64/playermodel.png"
-
-list.Set("DesktopWindows", Tag, {
-	title     = "Outfitter",
-	icon      = icon,
-	width     = 1,
-	height    = 1,
-	onewindow = false,
-	init      = function(icon, window)
-		window:GetParent():Close()
-		window:Remove()
-		GUIOpen()
-	end
-})
+hook.Add("OutfitterUIState", Tag .. '_gui', function()
+	GUIRefresh()
+end)

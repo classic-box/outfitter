@@ -26,11 +26,11 @@ function PANEL:SetAddon(data)
 
 		gDataTable[data.wsid] = result
 
-		if (! file.Exists('cache/workshop/' .. result.previewid .. '.cache', "GAME")) then
+		if (not file.Exists('cache/workshop/' .. result.previewid .. '.cache', "GAME")) then
 			steamworks.Download(result.previewid, false, function(name) end)
 		end
 
-		if (! IsValid(self)) then return end
+		if (not IsValid(self)) then return end
 
 		self.AdditionalData = result
 	end)
@@ -40,11 +40,11 @@ local missingMat = Material("../html/img/addonpreview.png", "nocull smooth")
 local lastBuild = 0
 local imageCache = {}
 function PANEL:Paint(w, h)
-	if (self.AdditionalData && imageCache[self.AdditionalData.previewid]) then
+	if (self.AdditionalData and imageCache[self.AdditionalData.previewid]) then
 		self.Image = imageCache[self.AdditionalData.previewid]
 	end
 
-	if (! self.Image && self.AdditionalData && file.Exists("cache/workshop/" .. self.AdditionalData.previewid .. ".cache", "GAME") && CurTime() - lastBuild > 0.1) then
+	if (not self.Image and self.AdditionalData and file.Exists("cache/workshop/" .. self.AdditionalData.previewid .. ".cache", "GAME") and CurTime() - lastBuild > 0.1) then
 		self.Image = AddonMaterial("cache/workshop/" .. self.AdditionalData.previewid .. ".cache")
 		imageCache[self.AdditionalData.previewid] = self.Image
 		lastBuild = CurTime()
@@ -71,7 +71,7 @@ function PANEL:Paint(w, h)
 	surface.SetDrawColor(color_white)
 	surface.DrawTexturedRect(5, 5, imageSize, imageSize)
 
-	if (self.Addon && self.Hovered) then
+	if (self.Addon and self.Hovered) then
 		draw.RoundedBox(0, 5, h - 25, w - 10, 15, Color(0, 0, 0, 180))
 		draw.SimpleText(self.Addon.title, "Default", 8, h - 24, Color(255, 255, 255))
 	end
