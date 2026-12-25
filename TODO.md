@@ -98,8 +98,8 @@ removed from the Workshop.
 - Do nothing for spectators wearing `models/player.mdl`.
 - Wear any prop from any mounted game instead of a Workshop addon.
 - Clone someone's outfit when `sv_allowcslua` is on or the player allows cloning.
-- Share which outfits you can see: a `NTagVisState = 'of_s'` net var on the local player
-  holding a bitmap of which `EntIndex()` has its outfit visible, updated every 5 seconds.
+- Share which outfits are visible using a bitmap of entity indices in the local player's `of_s` network variable.
+  Update it every five seconds.
 - Multiple Workshop addons in a single outfit (a separate Workshop mounter).
 - Custom skins from a jpg?
 - Notes: `ent:SnatchModelInstance()`, `"hl2mp_ragdoll"`.

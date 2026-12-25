@@ -1,5 +1,3 @@
-module("outfitter", package.seeall)
-
 local function open_model(file_handle, size)
 	local model, err, detail = mdlinspect.Open(file_handle)
 
@@ -61,7 +59,7 @@ local function check_player(model)
 		end
 	end
 
-	if has_animations or CLIENT and IsUnsafe() then
+	if has_animations or CLIENT and outfitter.IsUnsafe() then
 		return true, has_animations
 	end
 
@@ -142,7 +140,7 @@ local function check_hands(model)
 	return true
 end
 
-function MDLIsPlayermodel(handle, size)
+function outfitter.MDLIsPlayermodel(handle, size)
 	local model, reason, detail = open_model(handle, size)
 
 	if not model then
@@ -152,7 +150,7 @@ function MDLIsPlayermodel(handle, size)
 	return check_player(model)
 end
 
-function MDLIsHands(handle, size)
+function outfitter.MDLIsHands(handle, size)
 	local model, reason, detail = open_model(handle, size)
 
 	if not model then
@@ -163,7 +161,7 @@ function MDLIsHands(handle, size)
 end
 
 -- Inspect both roles from one header, even for an unmounted Workshop file.
-function InspectOutfitModel(handle, size, has_physics)
+function outfitter.InspectOutfitModel(handle, size, has_physics)
 	local model, reason = open_model(handle, size)
 
 	if not model then
@@ -193,43 +191,43 @@ end
 
 local MAX_NUM_LODS = 8
 
-function ParseVVD(f)
-	local dat = {}
-	dat.id = f:Read(4)
+function outfitter.ParseVVD(handle)
+	local header = {}
+	header.id = handle:Read(4)
 
-	if dat.id ~= "IDSV" then
+	if header.id ~= "IDSV" then
 		return nil, "not vvd"
 	end
 
-	dat.version = f:ReadLong()
+	header.version = handle:ReadLong()
 
-	if (dat.version or 9999) > 10 then
+	if (header.version or 9999) > 10 then
 		return nil, "invalid vvd"
 	end
 
-	dat.checksum = f:ReadLong()
-	dat.numLODs = f:ReadLong()
+	header.checksum = handle:ReadLong()
+	header.numLODs = handle:ReadLong()
 
-	if (dat.numLODs or 9999) > MAX_NUM_LODS then
+	if (header.numLODs or 9999) > MAX_NUM_LODS then
 		return nil, "invalid vvd"
 	end
 
-	local t = {}
+	local vertex_counts = {}
 
 	for i = 1, MAX_NUM_LODS do
-		t[i] = f:ReadLong()
+		vertex_counts[i] = handle:ReadLong()
 	end
 
-	dat.numLODVertexes = t
-	dat.numFixups = f:ReadLong()
-	dat.fixupTableStart = f:ReadLong()
-	dat.vertexDataStart = f:ReadLong()
-	dat.tangentDataStart = f:ReadLong()
+	header.numLODVertexes = vertex_counts
+	header.numFixups = handle:ReadLong()
+	header.fixupTableStart = handle:ReadLong()
+	header.vertexDataStart = handle:ReadLong()
+	header.tangentDataStart = handle:ReadLong()
 
-	return dat
+	return header
 end
 
-function ValidateVVDVerts(source)
+function outfitter.ValidateVVDVerts(source)
 	local handle = source
 
 	if isstring(source) then
@@ -240,7 +238,7 @@ function ValidateVVDVerts(source)
 		return nil, "file missing"
 	end
 
-	local data, err = ParseVVD(handle)
+	local data, err = outfitter.ParseVVD(handle)
 
 	if isstring(source) then
 		handle:Close()
@@ -267,41 +265,41 @@ end
 
 local r_drawdecals = CLIENT and GetConVar("r_drawdecals")
 
-function DrawingDecals()
+function outfitter.DrawingDecals()
 	return r_drawdecals and r_drawdecals:GetBool()
 end
 
-function MDLToUI(s)
-	if not s then
-		return s
+function outfitter.MDLToUI(name)
+	if not name then
+		return name
 	end
 
-	if #s == 0 then
-		return s
+	if #name == 0 then
+		return name
 	end
 
-	s = string.gsub(s, "^models/player/", "")
-	s = string.gsub(s, "^models/", "")
+	name = string.gsub(name, "^models/player/", "")
+	name = string.gsub(name, "^models/", "")
 
-	s = string.gsub(s, "_([a-z])", function(a)
-		return " " .. string.upper(a)
+	name = string.gsub(name, "_([a-z])", function(letter)
+		return " " .. string.upper(letter)
 	end)
 
-	s = string.gsub(s, "_", " ")
+	name = string.gsub(name, "_", " ")
 
-	s = string.gsub(s, "%.mdl", "")
+	name = string.gsub(name, "%.mdl", "")
 
-	s = string.gsub(s, "/([a-z])", function(a)
-		return "/" .. string.upper(a)
+	name = string.gsub(name, "/([a-z])", function(letter)
+		return "/" .. string.upper(letter)
 	end)
 
-	local a, b = string.match(s, "^(.+)/(.-)$")
+	local directory, filename = string.match(name, "^(.+)/(.-)$")
 
-	if b then
-		s = string.format("%s ( %s )", b, a)
+	if filename then
+		name = string.format("%s ( %s )", filename, directory)
 	end
 
-	s = string.gsub(s, "/", ", ")
+	name = string.gsub(name, "/", ", ")
 
-	return s
+	return name
 end

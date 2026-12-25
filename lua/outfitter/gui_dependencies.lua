@@ -1,7 +1,4 @@
-local tag = "outfitter"
-module(tag, package.seeall)
-
-function GUIReviewDependencies(graph, dependency_manifest, cb)
+function outfitter.GUIReviewDependencies(graph, dependency_manifest, on_finish)
 	local text_color = Color(20, 20, 20)
 	local unavailable_color = Color(125, 35, 35)
 	local status_ok_color = Color(20, 95, 35)
@@ -34,7 +31,7 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 	frame:MakePopup()
 
 	local selected = {}
-	local normalized = NormalizeDependencyManifest(dependency_manifest)
+	local normalized = outfitter.NormalizeDependencyManifest(dependency_manifest)
 
 	if normalized then
 		for _, id in next, normalized.dependencies do
@@ -58,7 +55,7 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 		end
 
 		finished = true
-		cb(manifest)
+		on_finish(manifest)
 		frame:Remove()
 	end
 
@@ -84,29 +81,31 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 	buttons:DockMargin(8, 4, 8, 8)
 	buttons:SetTall(28)
 
-	local cancel = buttons:Add("DButton")
-	cancel:Dock(LEFT)
-	cancel:SetWide(80)
-	cancel:SetText("#dialog.cancel")
-	cancel:SetImage("icon16/cancel.png")
-	cancel.DoClick = function()
+	local cancel_button = buttons:Add("DButton")
+	cancel_button:Dock(LEFT)
+	cancel_button:SetWide(80)
+	cancel_button:SetText("#outfitter_cancel")
+	cancel_button:SetImage("icon16/cancel.png")
+
+	cancel_button.DoClick = function()
 		finish(false)
 	end
 
-	local none = buttons:Add("DButton")
-	none:Dock(RIGHT)
-	none:SetWide(190)
-	none:SetText("#outfitter_depcontwo")
-	none:SetImage("icon16/delete.png")
-	none.DoClick = function()
-		finish(MakeDependencyManifest())
+	local skip_dependencies = buttons:Add("DButton")
+	skip_dependencies:Dock(RIGHT)
+	skip_dependencies:SetWide(190)
+	skip_dependencies:SetText("#outfitter_depcontwo")
+	skip_dependencies:SetImage("icon16/delete.png")
+
+	skip_dependencies.DoClick = function()
+		finish(outfitter.MakeDependencyManifest())
 	end
 
-	local accept = buttons:Add("DButton")
-	accept:Dock(RIGHT)
-	accept:DockMargin(0, 0, 4, 0)
-	accept:SetWide(190)
-	accept:SetImage("icon16/accept.png")
+	local accept_button = buttons:Add("DButton")
+	accept_button:Dock(RIGHT)
+	accept_button:DockMargin(0, 0, 4, 0)
+	accept_button:SetWide(190)
+	accept_button:SetImage("icon16/accept.png")
 
 	local scroll = frame:Add("DScrollPanel")
 	scroll:Dock(FILL)
@@ -124,7 +123,7 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 			end
 		end
 
-		return MakeDependencyManifest(dependencies)
+		return outfitter.MakeDependencyManifest(dependencies)
 	end
 
 	local function selected_size()
@@ -148,20 +147,20 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 
 	local function refresh()
 		local size, dependency_size, count = selected_size()
-		local maxsize = OutfitMaxSize()
-		local oversize = maxsize > 0.1 and size > maxsize
+		local size_limit = outfitter.OutfitMaxSize()
+		local oversize = size_limit > 0.1 and size > size_limit
 
 		status:SetText(
-			L(
+			outfitter.L(
 				"outfitter_deps_status",
 				count,
-				string.NiceSize(dependency_size),
-				string.NiceSize(size),
-				maxsize > 0.1 and NiceLimitSize(maxsize) or L("outfitter_deps_nolimit")
+				outfitter.NiceSize(dependency_size),
+				outfitter.NiceSize(size),
+				size_limit > 0.1 and outfitter.NiceLimitSize(size_limit) or outfitter.L("outfitter_deps_nolimit")
 			)
 		)
 		status:SetTextColor(oversize and status_error_color or status_ok_color)
-		accept:SetText(oversize and "#outfitter_deps_increase" or "#outfitter_deps_useselected")
+		accept_button:SetText(oversize and "#outfitter_deps_increase" or "#outfitter_deps_useselected")
 	end
 
 	local seen = {}
@@ -182,29 +181,34 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 		local row = list:Add("EditablePanel")
 		row:SetTall(28)
 
-		local open = row:Add("DButton")
-		open:Dock(RIGHT)
-		open:SetWide(34)
-		open:SetText("")
-		open:SetImage("icon16/world.png")
-		open:SetTooltip("#outfitter_openws")
-		open.DoClick = function()
+		local open_button = row:Add("DButton")
+		open_button:Dock(RIGHT)
+		open_button:SetWide(34)
+		open_button:SetText("")
+		open_button:SetImage("icon16/world.png")
+		open_button:SetTooltip("#outfitter_openws")
+
+		open_button.DoClick = function()
 			gui.OpenURL("https://steamcommunity.com/sharedfiles/filedetails/?id=" .. id)
 		end
 
 		local check = row:Add("DCheckBoxLabel")
 		check:Dock(FILL)
 		check:DockMargin(math.max(0, depth - 1) * 16, 2, 4, 2)
-		local text = string.format("%s [%s] (%s)", node.title or L("outfitter_deps_unknownitem"), id, string.NiceSize(node.size))
+		local text = string.format("%s [%s] (%s)", node.title or outfitter.L("outfitter_deps_unknownitem"), id, outfitter.NiceSize(node.size))
 
-		if node.error then
-			text = L("outfitter_deps_rowunavail", text, node.error)
+		local reason = node.error and outfitter.ExplainErrorCode(node.error, id)
+
+		if reason then
+			text = outfitter.L("outfitter_deps_rowunavail", text, reason)
 		end
+
 		check:SetText(text)
-		check:SetTooltip(node.error and L("outfitter_deps_unavailable", node.error) or L("outfitter_deps_workshop", id))
+		check:SetTooltip(reason and outfitter.L("outfitter_deps_unavailable", reason) or outfitter.L("outfitter_deps_workshop", id))
 		check:SetChecked(selected[id] and true or false)
 		check:SetEnabled(not node.error)
 		set_check_text_color(check, node.error and unavailable_color or text_color)
+
 		check.OnChange = function(_, value)
 			selected[id] = value and true or nil
 			refresh()
@@ -219,13 +223,14 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 		add_dependency(child, 1)
 	end
 
-	accept.DoClick = function()
+	accept_button.DoClick = function()
 		local size = selected_size()
-		local maxsize = OutfitMaxSize()
+		local size_limit = outfitter.OutfitMaxSize()
 
-		if maxsize > 0.1 and size > maxsize then
-			outfitter_maxsize:SetInt(math.ceil(size / 1000 / 1000))
+		if size_limit > 0.1 and size > size_limit then
+			outfitter.outfitter_maxsize:SetInt(math.ceil(size / 1000 / 1000))
 		end
+
 		finish(selected_manifest())
 	end
 

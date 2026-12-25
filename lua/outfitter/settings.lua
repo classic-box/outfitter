@@ -1,124 +1,73 @@
-module("outfitter", package.seeall)
+outfitter._load_info_history = outfitter._load_info_history or {}
 
-_M._load_info_history = _M._load_info_history or {}
-
---- Localized phrase for `key` (leading '#' optional), formatted with any extra args.
---- Use this instead of concatenating "#key" with text: GMod only resolves a
---- string that is exactly "#key", so "#key" .. x shows the raw key.
-function L(key, ...)
-	key = string.gsub(key, "^#", "")
-	local phrase = language.GetPhrase(key)
-	local n = select("#", ...)
-
-	if n == 0 then
-		return phrase
-	end
-
-	local args = { ... }
-
-	for i = 1, n do
-		local v = args[i]
-		args[i] = type(v) == "number" and v or tostring(v)
-	end
-
-	if phrase ~= key then
-		local ok, str = pcall(string.format, phrase, unpack(args, 1, n))
-
-		if ok then
-			return str
-		end
-	end
-
-	-- missing/broken phrase (e.g. outdated localization files): still show the data
-	for i = 1, n do
-		args[i] = tostring(args[i])
-	end
-
-	return phrase .. " " .. table.concat(args, " ", 1, n)
-end
-
-Loc = L
-
-function TranslateError(err, ...)
-	if err == "maxverts" then
-		err = L("outfitter_err_maxverts")
-	elseif err == "nobones" then
-		err = L("outfitter_err_nobones")
-	elseif err == "noattachments" then
-		err = L("outfitter_err_noattachments")
-	end
-
-	return err
-end
-
-function Fullupdate()
-	timer.Create(Tag .. "fullupdate", 0.2, 1, function()
-		UIFullupdate()
+function outfitter.Fullupdate()
+	timer.Create("outfitterfullupdate", 0.2, 1, function()
+		outfitter.UIFullupdate()
 		LocalPlayer():ConCommand("record removeme", true)
 		RunConsoleCommand("stop")
 	end)
 end
 
-outfitter_enabled = CreateClientConVar("outfitter_enabled", "1", true, true, "Toggle outfitter outfits on/off")
-cvars.AddChangeCallback("outfitter_enabled", function(cvar, old, new)
+outfitter.outfitter_enabled = CreateClientConVar("outfitter_enabled", "1", true, true, outfitter.L("outfitter_on_tip"))
+
+cvars.AddChangeCallback("outfitter_enabled", function(_, _, new)
 	if new == "0" then
-		DisableEverything()
+		outfitter.DisableEverything()
 	elseif new == "1" then
-		EnableEverything()
+		outfitter.EnableEverything()
 	end
 end)
 
-do
-	function IsEnabled()
-		return outfitter_enabled:GetBool()
-	end
+function outfitter.IsEnabled()
+	return outfitter.outfitter_enabled:GetBool()
 end
 
 do
-	local outfitter_download_notifications =
-		CreateClientConVar("outfitter_download_notifications", "0", true, false, "Show download progress notifications")
-	function CanDownloadNotification()
-		return outfitter_download_notifications:GetBool()
+	local download_notifications = CreateClientConVar("outfitter_download_notifications", "0", true, false, outfitter.L("outfitter_dlnotiftip"))
+
+	function outfitter.CanDownloadNotification()
+		return download_notifications:GetBool()
 	end
 end
 
-hook.Add("InitPostEntity", Tag, function()
+hook.Add("InitPostEntity", "outfitter", function()
 	timer.Simple(1, function()
 		if not OUTFITTER_NO_UI then
-			co(coDoAutowear)
+			outfitter.co(outfitter.coDoAutowear)
 		end
 	end)
 end)
 
 do
-	local outfitter_sounds = CreateClientConVar("outfitter_sounds", "1", true, false, "Play informational sounds")
+	local play_sounds = CreateClientConVar("outfitter_sounds", "1", true, false, outfitter.L("outfitter_uisfxtip"))
 
-	function CanPlaySounds()
-		return outfitter_sounds:GetBool() and GetElapsedInteractive() >= 30
+	function outfitter.CanPlaySounds()
+		return play_sounds:GetBool() and outfitter.GetElapsedInteractive() >= 30
 	end
 end
 
 do
-	local outfitter_hands = CreateClientConVar("outfitter_hands", "1", true, false, "Guess hands for playermodels")
+	local use_hands = CreateClientConVar("outfitter_hands", "1", true, false, outfitter.L("outfitter_guesschandstip"))
 
-	function ShouldHands()
-		return outfitter_hands:GetBool()
+	function outfitter.ShouldHands()
+		return use_hands:GetBool()
 	end
 end
 
 do
-	local outfitter_animfix_oldmethod =
-		CreateClientConVar("outfitter_animfix_oldmethod", "0", true, false, "Use fullupdate for local player animations (legacy fix)")
-	function UseOldAnimFixMethod()
-		return outfitter_animfix_oldmethod:GetBool()
+	local legacy_animation_fix = CreateClientConVar("outfitter_animfix_oldmethod", "0", true, false, outfitter.L("outfitter_legacy"))
+
+	function outfitter.UseOldAnimFixMethod()
+		return legacy_animation_fix:GetBool()
 	end
 
-	function FixLocalPlayerAnimations(allow_old)
-		if allow_old and UseOldAnimFixMethod() then
-			return Fullupdate()
+	function outfitter.FixLocalPlayerAnimations(allow_old)
+		if allow_old and outfitter.UseOldAnimFixMethod() then
+			return outfitter.Fullupdate()
 		end
-		dbgn(8, "FixLocalPlayerAnimations()", allow_old and "allow_old" or "")
-		-- credits to Henke for finding a possible "fix"
+
+		outfitter.dbgn(8, "FixLocalPlayerAnimations()", allow_old and "allow_old" or "")
+		-- Henke's workaround resets the local animation state without a full update.
 		local state = LocalPlayer():GetPredictable()
 		LocalPlayer():SetPredictable(not state)
 		LocalPlayer():SetPredictable(state)
@@ -126,15 +75,11 @@ do
 end
 
 do
-	-- -1: server preference
-	-- 0: force disable distance check
-	-- 1: force enable distance check
-	local outfitter_distance_mode =
-		CreateClientConVar("outfitter_distance_mode", "-1", true, false, "Distance mode: -1=server pref, 0=disable, 1=enable")
-	local outfitter_distance = CreateClientConVar("outfitter_distance", "2047", true, false, "Max distance in units for outfit downloads")
+	local distance_mode = CreateClientConVar("outfitter_distance_mode", "-1", true, false, outfitter.L("outfitter_help_distance"))
+	local download_distance = CreateClientConVar("outfitter_distance", "2047", true, false, outfitter.L("outfitter_dldistancetip"))
 
-	function ShouldDistance()
-		local mode = outfitter_distance_mode:GetInt()
+	function outfitter.ShouldDistance()
+		local mode = distance_mode:GetInt()
 
 		if mode == 0 then
 			return false
@@ -142,60 +87,61 @@ do
 			return true
 		end
 
-		return ServerSuggestDistance()
+		return outfitter.ServerSuggestDistance()
 	end
 
-	function GetDistance()
-		local d = outfitter_distance:GetFloat()
+	function outfitter.GetDistance()
+		local distance = download_distance:GetFloat()
 
-		if ShouldDistance() then
-			return d > 0 and d
+		if outfitter.ShouldDistance() then
+			return distance > 0 and distance
 		end
 	end
 
-	function VisibleFilter(pl1, pl2)
-		local dist = GetDistance()
+	function outfitter.VisibleFilter(viewer, target)
+		local distance = outfitter.GetDistance()
 
-		if not dist then
+		if not distance then
 			return false
 		end
 
-		return pl1:GetPos():DistToSqr(pl2:GetPos()) > dist * dist
+		return viewer:GetPos():DistToSqr(target:GetPos()) > distance * distance
 	end
 end
 
 do
-	local outfitter_nohighperf = CreateClientConVar("outfitter_nohighperf", "0", false, false, "Disable high performance mode")
-	local highperf = 0
+	local disable_high_perf = CreateClientConVar("outfitter_nohighperf", "0", false, false, outfitter.L("outfitter_help_performance"))
+	local high_perf_requests = 0
 	local before_first_frame = true
 
-	function IsHighPerf()
-		return before_first_frame or (not outfitter_nohighperf:GetBool() and highperf > 0)
+	function outfitter.IsHighPerf()
+		return before_first_frame or (not disable_high_perf:GetBool() and high_perf_requests > 0)
 	end
 
-	function SetHighPerf(mode, refresh_all)
-		local was_active = IsHighPerf()
-		highperf = math.max(0, highperf + (mode and 1 or -1))
+	function outfitter.SetHighPerf(mode, refresh_all)
+		local was_active = outfitter.IsHighPerf()
+		high_perf_requests = math.max(0, high_perf_requests + (mode and 1 or -1))
 
-		if refresh_all and IsHighPerf() ~= was_active then
-			RefreshPlayers()
+		if refresh_all and outfitter.IsHighPerf() ~= was_active then
+			outfitter.RefreshPlayers()
 		end
 	end
 
-	hook.Add("RenderScene", Tag .. "_highperf", function()
+	hook.Add("RenderScene", "outfitter_highperf", function()
 		before_first_frame = false
-		hook.Remove("RenderScene", Tag .. "_highperf")
-		dbgn(2, "Stopping forced highperf mode", IsHighPerf())
+		hook.Remove("RenderScene", "outfitter_highperf")
+		outfitter.dbgn(2, "Stopping forced highperf mode", outfitter.IsHighPerf())
 	end)
 
-	function coMinimizeGarbage()
+	function outfitter.coMinimizeGarbage()
 		for i = 1, 2048 do
 			if collectgarbage("step", math.ceil(i ^ 2)) then
 				local steps_done = (i + 1) ^ 2 - 1
 
 				return steps_done
 			end
-			co.waittick()
+
+			outfitter.co.waittick()
 		end
 
 		return 2049 ^ 2 - 1
@@ -203,51 +149,49 @@ do
 end
 
 do
-	local outfitter_use_autoblacklist = CreateClientConVar("outfitter_use_autoblacklist", "0", true, false, "Auto-blacklist outfits that crash you")
+	local auto_block = CreateClientConVar("outfitter_use_autoblacklist", "0", true, false, outfitter.L("outfitter_autoblocktip"))
 
-	function AutoblacklistEnabled()
-		return outfitter_use_autoblacklist:GetBool()
+	function outfitter.AutoblacklistEnabled()
+		return auto_block:GetBool()
 	end
 end
 
 local function refresh_dependencies()
-	timer.Create(Tag .. "_dependency_refresh", 0.5, 1, function()
-		if RefreshDependencies then
-			RefreshDependencies()
+	timer.Create("outfitter_dependency_refresh", 0.5, 1, function()
+		if outfitter.RefreshDependencies then
+			outfitter.RefreshDependencies()
 		end
 	end)
 end
 
 do
-	local outfitter_allow_dependencies =
-		CreateClientConVar("outfitter_allow_dependencies", "1", true, false, "Mount selected workshop dependencies with outfits")
+	local allow_dependencies = CreateClientConVar("outfitter_allow_dependencies", "1", true, false, outfitter.L("outfitter_allow_wsdepstip"))
 
-	cvars.AddChangeCallback("outfitter_allow_dependencies", function(cvar, old, new)
+	cvars.AddChangeCallback("outfitter_allow_dependencies", function(_, old, new)
 		if tonumber(old) == 0 and tonumber(new) ~= 0 then
 			refresh_dependencies()
 		end
 	end)
 
-	function ShouldMountChildren()
-		return outfitter_allow_dependencies:GetBool()
+	function outfitter.ShouldMountChildren()
+		return allow_dependencies:GetBool()
 	end
 
-	function OutfitMaxSize()
-		return outfitter_maxsize:GetFloat() * 1000 * 1000
+	function outfitter.OutfitMaxSize()
+		return outfitter.outfitter_maxsize:GetFloat() * 1000 * 1000
 	end
 
-	-- what players who never changed outfitter_maxsize download at most
-	function OutfitDefaultMaxSize()
-		return (tonumber(outfitter_maxsize:GetDefault()) or 0) * 1000 * 1000
+	function outfitter.OutfitDefaultMaxSize()
+		return (tonumber(outfitter.outfitter_maxsize:GetDefault()) or 0) * 1000 * 1000
 	end
 
-	-- size limits are whole megabytes (outfitter_maxsize), decimals only add noise
-	function NiceLimitSize(bytes)
-		return string.format("%d MB", math.Round(bytes / 1000 / 1000))
+	-- The size slider uses whole decimal megabytes.
+	function outfitter.NiceLimitSize(bytes)
+		return outfitter.L("outfitter_megabytes", math.Round(bytes / 1000 / 1000))
 	end
 
-	function OutfitDefaultMaxSizeText()
-		return L("outfitter_maxdlsizedefault", NiceLimitSize(OutfitDefaultMaxSize()))
+	function outfitter.OutfitDefaultMaxSizeText()
+		return outfitter.L("outfitter_maxdlsizedefault", outfitter.NiceLimitSize(outfitter.OutfitDefaultMaxSize()))
 	end
 end
 
@@ -257,35 +201,34 @@ do
 			data = table.concat(data, "\n")
 		end
 
-		local t = {}
+		local terms = {}
 
-		for l in string.gmatch(data, "[^\r\n]+") do
-			if #string.Trim(l) > 0 then
-				table.insert(t, string.lower(string.Trim(l)))
+		for line in string.gmatch(data, "[^\r\n]+") do
+			if #string.Trim(line) > 0 then
+				table.insert(terms, string.lower(string.Trim(line)))
 			end
 		end
 
-		return t, table.concat(t, "\n")
+		return terms, table.concat(terms, "\n")
 	end
 
 	local blocklist = parse_blocklist(file.Read("outfitter_blocklist.txt") or "") or {}
 
-	function SetTitleBlocklist(str)
-		local thelist, data = parse_blocklist(str)
-		blocklist = thelist
+	function outfitter.SetTitleBlocklist(text)
+		local terms, data = parse_blocklist(text)
+		blocklist = terms
 		file.Write("outfitter_blocklist.txt", data)
-		ClearTemporaryAllows()
+		outfitter.ClearTemporaryAllows()
 	end
 
-	function GetTitleBlocklist()
+	function outfitter.GetTitleBlocklist()
 		return blocklist
 	end
 
-	-- Session-only bypasses for specific workshop items ("temporarily unblock").
-	-- These skip the local title blocklist and the outfitter_maxsize limit; the NSFW/content rating filter still applies.
+	-- Session overrides bypass title and size limits. Content ratings still apply.
 	local temporary_allows = {}
 
-	function TemporarilyAllowWS(workshop_id)
+	function outfitter.TemporarilyAllowWS(workshop_id)
 		if not workshop_id then
 			return
 		end
@@ -293,11 +236,11 @@ do
 		temporary_allows[tostring(workshop_id)] = true
 	end
 
-	function ClearTemporaryAllows()
+	function outfitter.ClearTemporaryAllows()
 		temporary_allows = {}
 	end
 
-	function IsTemporarilyAllowed(workshop_id)
+	function outfitter.IsTemporarilyAllowed(workshop_id)
 		if not workshop_id then
 			return false
 		end
@@ -305,37 +248,45 @@ do
 		return temporary_allows[tostring(workshop_id)] == true
 	end
 
-	function IsTitleNSFW(title)
-		if not AllowNSFW() and (string.find(string.lower(title), "nsfw") or string.find(title, " 18%+ ") or string.find(title, "18%+$")) then
+	function outfitter.IsTitleNSFW(title)
+		if not outfitter.AllowNSFW() and (string.find(string.lower(title), "nsfw") or string.find(title, " 18%+ ") or string.find(title, "18%+$")) then
 			return true
 		end
 
 		return false
 	end
 
-	-- Returns false when not blocked, or a human-readable reason when blocked.
-	-- wsid, when given, is honoured by the temporary-unblock feature (session-only).
-	function IsTitleBlocked(title, content_descriptors, workshop_id)
-		if not AllowNSFW() then
+	local content_ratings = {
+		adult_only = "outfitter_rating_adult",
+		general_mature = "outfitter_rating_mature",
+		suggestive = "outfitter_rating_suggestive",
+		nudity = "outfitter_rating_nudity",
+	}
+
+	---Returns a localized reason when the item is blocked, otherwise false.
+	function outfitter.IsTitleBlocked(title, content_descriptors, workshop_id)
+		if not outfitter.AllowNSFW() then
 			if content_descriptors then
-				for _, desc in ipairs(content_descriptors) do
-					if desc == "adult_only" or desc == "general_mature" or desc == "suggestive" or desc == "nudity" then
-						return L("outfitter_err_rating", desc)
+				for _, descriptor in ipairs(content_descriptors) do
+					local rating = content_ratings[descriptor]
+
+					if rating then
+						return outfitter.L("outfitter_err_rating", outfitter.L(rating))
 					end
 				end
 			end
 
-			if IsTitleNSFW(title) then
-				return L("outfitter_err_rating_title")
+			if outfitter.IsTitleNSFW(title) then
+				return outfitter.L("outfitter_err_rating_title")
 			end
 		end
 
-		if not IsTemporarilyAllowed(workshop_id) then
-			local t = title and string.lower(title)
+		if not outfitter.IsTemporarilyAllowed(workshop_id) then
+			local lower_title = title and string.lower(title)
 
-			for _, l in pairs(blocklist) do
-				if t and string.find(t, l, 1, true) then
-					return L("outfitter_err_titlefilter_term", l)
+			for _, term in pairs(blocklist) do
+				if lower_title and string.find(lower_title, term, 1, true) then
+					return outfitter.L("outfitter_err_titlefilter_term", term)
 				end
 			end
 		end
@@ -343,70 +294,21 @@ do
 		return false
 	end
 
-	function IsAddonNSFWBlocked(file_info, workshop_id)
-		return IsTitleBlocked(file_info.title, file_info.content_descriptors, workshop_id)
-	end
-
-	local error_phrases = {
-		["oversize"] = "outfitter_err_oversize",
-		["mdl"] = "outfitter_err_mdl",
-		["invalid"] = "outfitter_err_mdl",
-		["download"] = "outfitter_err_download",
-		["file-corrupt"] = "outfitter_err_file_corrupt",
-		["file-missing"] = "outfitter_err_file_missing",
-		["file"] = "outfitter_err_file",
-		["notgma"] = "outfitter_err_notgma",
-		["decompress"] = "outfitter_err_decompress",
-		["lzma-nosize"] = "outfitter_err_lzma_nosize",
-		["gma-parse"] = "outfitter_err_gma_parse",
-		["mount"] = "outfitter_err_mount",
-		["gmarebuild"] = "outfitter_err_gmarebuild",
-		["new_addon"] = "outfitter_err_new_addon",
-		["banned"] = "outfitter_err_banned",
-		["undownloadable"] = "outfitter_err_undownloadable",
-		["noplayer"] = "outfitter_err_noplayer",
-		["outdated"] = "outfitter_err_outdated",
-		["canoutfit"] = "outfitter_err_canoutfit",
-		["disabled"] = "outfitter_err_disabled",
-		["http-manual"] = "outfitter_err_http_manual",
-		["http-warning"] = "outfitter_err_http_manual",
-		["http-friends"] = "outfitter_err_http_friends",
-	}
-
-	function ExplainErrorCode(err, download_path)
-		if err == "blocked title" then
-			local cached = download_path and _ws_cache[tostring(download_path)]
-			local info = cached and cached[1]
-			local reason = istable(info) and IsAddonNSFWBlocked(info, download_path)
-
-			return reason or L("outfitter_err_titlefilter")
-		end
-
-		local phrase = error_phrases[err]
-
-		if phrase then
-			return L(phrase)
-		end
-
-		if err == "http-untrusted" then
-			return L("outfitter_err_http_untrusted", URLDomain(tostring(download_path)))
-		end
-
-		return err
+	function outfitter.IsAddonNSFWBlocked(file_info, workshop_id)
+		return outfitter.IsTitleBlocked(file_info.title, file_info.content_descriptors, workshop_id)
 	end
 end
 
 do
-	local outfitter_extra_safe_downloading =
-		CreateClientConVar("outfitter_extra_safe_downloading", "0", true, false, "Extra safe / paranoid download mode")
-	function IsParanoidMode()
-		return outfitter_extra_safe_downloading:GetBool()
+	local strict_downloads = CreateClientConVar("outfitter_extra_safe_downloading", "0", true, false, outfitter.L("outfitter_help_strict"))
+
+	function outfitter.IsParanoidMode()
+		return strict_downloads:GetBool()
 	end
 end
 
 do
-	-- Censorship depends on steam language
-	-- shortest racial slur from every language from steam api in 2021
+	-- Steam's text filter depends on the selected language.
 	local racial_slur_testers = string.Split(
 		util.Base64Decode(
 			"bmlnZ2VyCmhvbW8KYmliYQpwaWNoa3UKbmVncgpsZXNiYQpwZApqaWQKz4DOv8+Nz4PPhM63CmphcMOzCmNoZWNjCuyVoOyekAptYXJpY2EKY2lwCmZ1ZmEKbXVpc3QKZmF4YQpvw6cK0LPQtdC5CsSRxKk="
@@ -415,7 +317,7 @@ do
 	)
 	local is_steam_filtering_chat
 
-	function IsSteamFilteringChat()
+	function outfitter.IsSteamFilteringChat()
 		if is_steam_filtering_chat ~= nil then
 			return is_steam_filtering_chat
 		end
@@ -438,43 +340,38 @@ do
 		return false
 	end
 
-	local nsfw = CreateClientConVar("nsfw", "1", true, true, "Allow NSFW content (Steam can still block with text filter)")
+	local nsfw = CreateClientConVar("nsfw", "1", true, true, outfitter.L("outfitter_allownsfwtip"))
 
-	function AllowNSFW()
-		return not IsSteamFilteringChat() and nsfw:GetBool()
+	function outfitter.AllowNSFW()
+		return not outfitter.IsSteamFilteringChat() and nsfw:GetBool()
 	end
 end
 
 do
-	local outfitter_download_strip_lua =
-		CreateClientConVar("outfitter_download_strip_lua", "1", true, false, "Strip Lua files from downloaded GMAs (exploit protection)")
-	function ShouldStripLuaFromDownloads()
-		return outfitter_download_strip_lua:GetBool()
+	local strip_lua = CreateClientConVar("outfitter_download_strip_lua", "1", true, false, outfitter.L("outfitter_help_strip"))
+
+	function outfitter.ShouldStripLuaFromDownloads()
+		return strip_lua:GetBool()
 	end
 end
+
 do
-	local outfitter_unsafe = CreateClientConVar(
-		"outfitter_unsafe",
-		"0",
-		false,
-		false,
-		"Remove some outfit checks (for self only). Create cfg/outfitter_force_unsafe.cfg to force enable (will print a warning)."
-	)
+	local unsafe_mode = CreateClientConVar("outfitter_unsafe", "0", false, false, outfitter.L("outfitter_removesafetychecks"))
 
 	if file.Exists("cfg/outfitter_force_unsafe.cfg", "GAME") then
-		outfitter_unsafe:SetInt(1)
+		unsafe_mode:SetInt(1)
 	end
 
 	local warned = false
 
-	function IsUnsafe()
-		return outfitter_unsafe:GetBool()
+	function outfitter.IsUnsafe()
+		return unsafe_mode:GetBool()
 	end
 
-	local function unsafe_spawn_warn(ent)
+	local function unsafe_spawn_warn(entity)
 		local me = LocalPlayer()
 
-		if ent ~= me then
+		if entity ~= me then
 			return
 		end
 
@@ -482,7 +379,7 @@ do
 			return
 		end
 
-		if not outfitter_unsafe:GetBool() then
+		if not unsafe_mode:GetBool() then
 			return
 		end
 
@@ -492,23 +389,24 @@ do
 
 		warned = true
 
-		MsgC(Color(255, 100, 0), "[Outfitter] WARNING: Unsafe mode force-enabled by cfg/outfitter_force_unsafe.cfg\n")
-		chat.AddText(Color(255, 100, 0), "[Outfitter] ", Color(255, 255, 255), "WARNING: Unsafe mode force-enabled by cfg/outfitter_force_unsafe.cfg")
+		local warning = outfitter.L("outfitter_unsafe_forced")
+		MsgC(Color(255, 100, 0), "[Outfitter] ", warning, "\n")
+		chat.AddText(Color(255, 100, 0), "[Outfitter] ", color_white, warning)
 	end
 
-	hook.Add("OnEntityCreated", Tag, unsafe_spawn_warn)
+	hook.Add("OnEntityCreated", "outfitter", unsafe_spawn_warn)
 end
 
 do
-	local outfitter_friendsonly = CreateClientConVar("outfitter_friendsonly", "0", true, false, "Block outfits from non-friends")
+	local friends_only = CreateClientConVar("outfitter_friendsonly", "0", true, false, outfitter.L("outfitter_friendsonlytip"))
 
-	cvars.AddChangeCallback("outfitter_friendsonly", function(cvar, old, new)
+	cvars.AddChangeCallback("outfitter_friendsonly", function(_, _, new)
 		if new == "0" then
-			RefreshPlayers()
+			outfitter.RefreshPlayers()
 		end
 	end)
 
-	function IsFriend(client)
+	function outfitter.IsFriend(client)
 		if LocalPlayer().IsFriend then
 			return LocalPlayer():IsFriend(client)
 		end
@@ -516,43 +414,43 @@ do
 		return client:GetFriendStatus() == "friend"
 	end
 
-	function IsFriendly(client)
-		return client == LocalPlayer() or not outfitter_friendsonly:GetBool() or IsFriend(client)
+	function outfitter.IsFriendly(client)
+		return client == LocalPlayer() or not friends_only:GetBool() or outfitter.IsFriend(client)
 	end
 end
 
-local outfitter_failsafe = CreateClientConVar("outfitter_failsafe", "0", true, false, "Ticked automatically after crash detected from outfit apply")
+local failsafe = CreateClientConVar("outfitter_failsafe", "0", true, false, outfitter.L("outfitter_failsafetip"))
 
-function IsFailsafe()
-	return outfitter_failsafe:GetBool()
+function outfitter.IsFailsafe()
+	return failsafe:GetBool()
 end
 
-function SetFailsafe()
-	outfitter_failsafe:SetBool(true)
+function outfitter.SetFailsafe()
+	failsafe:SetBool(true)
 end
 
-outfitter_maxsize = CreateClientConVar("outfitter_maxsize", "70", true, false, "Max download size (MB) for an outfit + dependencies")
+outfitter.outfitter_maxsize = CreateClientConVar("outfitter_maxsize", "70", true, false, outfitter.L("outfitter_maxdlsizetip"))
 
-if outfitter_maxsize:GetFloat() == 60 then
-	-- Override old default
-	outfitter_maxsize:SetInt(70)
+if outfitter.outfitter_maxsize:GetFloat() == 60 then
+	-- Migrate the previous default.
+	outfitter.outfitter_maxsize:SetInt(70)
 end
 
-cvars.AddChangeCallback("outfitter_maxsize", function(cvar, old, new)
+cvars.AddChangeCallback("outfitter_maxsize", function(_, old, new)
 	old = tonumber(old) or 0
 	new = tonumber(new) or 0
 
-	if ShouldMountChildren and ShouldMountChildren() and old > 0 and (new <= 0 or new > old) then
+	if outfitter.ShouldMountChildren and outfitter.ShouldMountChildren() and old > 0 and (new <= 0 or new > old) then
 		refresh_dependencies()
 	end
 end)
 
 do
-	local outfitter_player_menu =
-		CreateClientConVar("outfitter_player_menu", "1", true, false, "Show a menu item on each player to open their outfit workshop page")
-	function CanPlayerMenu()
-		return outfitter_player_menu:GetBool()
+	local player_menu = CreateClientConVar("outfitter_player_menu", "1", true, false, outfitter.L("outfitter_help_player_menu"))
+
+	function outfitter.CanPlayerMenu()
+		return player_menu:GetBool()
 	end
 end
 
-InitCrashSys()
+outfitter.InitCrashSys()

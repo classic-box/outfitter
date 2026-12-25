@@ -1,9 +1,4 @@
-module("outfitter", package.seeall)
-
-Tag = "outfitter"
-NTag = "OF"
-NTagSkin = "OFSkin"
-this = _M
+outfitter = outfitter or {}
 
 local function load_client(name)
 	local path = "outfitter/" .. name .. ".lua"
@@ -42,6 +37,7 @@ for _, name in ipairs({ "gmaparse", "mdlinspect" }) do
 end
 
 load_client("async")
+load_client("localization")
 load_client("storage")
 load_client("settings")
 load_client("http_policy")

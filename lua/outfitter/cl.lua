@@ -1,5 +1,3 @@
-module("outfitter", package.seeall)
-
 local Player = FindMetaTable("Player")
 
 local function reset_model(client)
@@ -10,7 +8,7 @@ local function reset_model(client)
 end
 
 local function apply_model(client, model, source)
-	if not IsEnabled() then
+	if not outfitter.IsEnabled() then
 		return false, "disabled"
 	end
 
@@ -18,13 +16,13 @@ local function apply_model(client, model, source)
 		return false, "hook"
 	end
 
-	if DidCrash("setmdl", model) then
+	if outfitter.DidCrash("setmdl", model) then
 		return false, "crash"
 	end
 
-	CRITICAL("setmdl", model)
+	outfitter.CRITICAL("setmdl", model)
 	local success, ok, err = pcall(client.EnforceModel, client, model)
-	CRITICAL(false)
+	outfitter.CRITICAL(false)
 
 	if not success then
 		return false, ok
@@ -34,14 +32,14 @@ local function apply_model(client, model, source)
 		return false, err
 	end
 
-	UIOnEnforce(client)
+	outfitter.UIOnEnforce(client)
 	hook.Run("OutfitApply", client, model, source)
 
 	return true
 end
 
-function DisableEverything()
-	dbg("DisableEverything")
+function outfitter.DisableEverything()
+	outfitter.dbg("DisableEverything")
 
 	for _, client in player.Iterator() do
 		if client.outfitter_nvar then
@@ -52,13 +50,13 @@ function DisableEverything()
 	end
 end
 
-function RefreshPlayers()
+function outfitter.RefreshPlayers()
 	for _, client in player.Iterator() do
-		OnPlayerVisible(client)
+		outfitter.OnPlayerVisible(client)
 	end
 end
 
-function RefreshDependencies()
+function outfitter.RefreshDependencies()
 	local players = {}
 
 	for _, client in player.Iterator() do
@@ -69,28 +67,29 @@ function RefreshDependencies()
 		end
 	end
 
-	return co(function()
+	return outfitter.co(function()
 		for _, client in next, players do
 			if client:IsValid() then
 				if client == LocalPlayer() then
 					local model, download_info, skin, bodygroups = client:OutfitInfo()
 
 					if model then
-						OnChangeOutfit(client, model, download_info, skin, bodygroups, client:OutfitDependencyManifest())
+						outfitter.OnChangeOutfit(client, model, download_info, skin, bodygroups, client:OutfitDependencyManifest())
 					end
 				else
 					client.outfitter_nvar = nil
-					OnPlayerVisible(client)
+					outfitter.OnPlayerVisible(client)
 				end
 			end
-			co.sleep(0.25)
+
+			outfitter.co.sleep(0.25)
 		end
 	end)
 end
 
-function EnableEverything()
-	dbg("EnableEverything")
-	RefreshPlayers()
+function outfitter.EnableEverything()
+	outfitter.dbg("EnableEverything")
+	outfitter.RefreshPlayers()
 end
 
 function Player:SetWantOutfit(model, source, skin, bodygroups, manifest)
@@ -101,40 +100,40 @@ function Player:SetWantOutfit(model, source, skin, bodygroups, manifest)
 		return
 	end
 
-	self.outfitter_co_thread = co(ChangeOutfitThread, self)
+	self.outfitter_co_thread = outfitter.co(outfitter.ChangeOutfitThread, self)
 end
 
-function OnChangeOutfit(client, ...)
+function outfitter.OnChangeOutfit(client, ...)
 	client:SetWantOutfit(...)
 end
 
 local function prepare_assets(client, model, source, manifest)
-	if not HasMDL(model) then
-		return AcquireAssets(source, client, model, manifest)
+	if not outfitter.HasMDL(model) then
+		return outfitter.AcquireAssets(source, client, model, manifest)
 	end
 
 	if not tonumber(source) then
 		return true
 	end
 
-	local info = co_steamworks_FileInfo(source)
+	local info = outfitter.co_steamworks_FileInfo(source)
 
-	if istable(info) and IsAddonNSFWBlocked(info, source) then
+	if istable(info) and outfitter.IsAddonNSFWBlocked(info, source) then
 		return false, "blocked title"
 	end
 
-	if ShouldMountChildren() then
-		local ok, err, detail = coMountWSChildren(source, manifest)
+	if outfitter.ShouldMountChildren() then
+		local ok, err, detail = outfitter.coMountWSChildren(source, manifest)
 
 		if not ok then
-			coUIDependencyFailureMsg(client, source, err, detail)
+			outfitter.coUIDependencyFailureMsg(client, source, err, detail)
 		end
 	end
 
 	return true
 end
 
-function ChangeOutfitThreadWorker(client, hash)
+function outfitter.ChangeOutfitThreadWorker(client, hash)
 	local model, source, _, _, manifest = client:OutfitInfo()
 
 	if not model then
@@ -149,7 +148,7 @@ function ChangeOutfitThreadWorker(client, hash)
 		return false, "outdated"
 	end
 
-	if not ok or not HasMDL(model) then
+	if not ok or not outfitter.HasMDL(model) then
 		reset_model(client)
 
 		return false, err or "mdl"
@@ -167,9 +166,9 @@ function ChangeOutfitThreadWorker(client, hash)
 end
 
 -- A newer request can arrive while a download yields. Only publish the latest result.
-function ChangeOutfitThread(client)
+function outfitter.ChangeOutfitThread(client)
 	client.outfitter_changing = true
-	co.waittick()
+	outfitter.co.waittick()
 
 	while IsValid(client) do
 		local hash = client:OutfitHash()
@@ -177,15 +176,15 @@ function ChangeOutfitThread(client)
 		client.outfitter_last_error = nil
 
 		if source then
-			_load_info_history[source] = { state = "loading", time = SysTime() }
+			outfitter._load_info_history[source] = { state = "loading", time = SysTime() }
 		end
 
-		local success, ok, reason = xpcall(ChangeOutfitThreadWorker, debug.traceback, client, hash)
+		local success, ok, reason = pcall(outfitter.ChangeOutfitThreadWorker, client, hash)
 
 		if not success then
-			dbge(ok)
+			outfitter.dbge(ok)
 			ok, reason = false, "invalid"
-			CRITICAL(false)
+			outfitter.CRITICAL(false)
 		end
 
 		if not IsValid(client) then
@@ -197,71 +196,71 @@ function ChangeOutfitThread(client)
 			client.outfitter_co_thread = nil
 
 			if source then
-				_load_info_history[source] = { state = ok and "ready" or "error", error = reason, mdl = model, time = SysTime() }
+				outfitter._load_info_history[source] = { state = ok and "ready" or "error", error = reason, mdl = model, time = SysTime() }
 			end
 
 			if not ok then
 				client.outfitter_last_error = { error = reason, download_path = source, mdl = model, time = SysTime() }
 
 				if reason == "oversize" then
-					coUIOversizeMsg(client, source)
+					outfitter.coUIOversizeMsg(client, source)
 				elseif reason == "blocked title" then
-					coUIBlockedMsg(client, source)
+					outfitter.coUIBlockedMsg(client, source)
 				end
 			end
 
 			return
 		end
 
-		co.waittick()
+		outfitter.co.waittick()
 	end
 end
 
-function AcquireAssets(download_info, client, model, dependency_manifest)
+function outfitter.AcquireAssets(download_info, client, model, dependency_manifest)
 	if download_info and tonumber(download_info) then
-		return NeedWS(download_info, client, model, dependency_manifest)
+		return outfitter.NeedWS(download_info, client, model, dependency_manifest)
 	end
 
-	if IsHTTPURL(download_info) then
-		local ok, err = AllowedHTTPURLFor(download_info, client)
+	if outfitter.IsHTTPURL(download_info) then
+		local ok, err = outfitter.AllowedHTTPURLFor(download_info, client)
 
 		if not ok then
 			return nil, err
 		end
 
-		return NeedHTTPGMA(download_info, client, model)
+		return outfitter.NeedHTTPGMA(download_info, client, model)
 	end
 
 	return nil, "invalid download_info"
 end
 
-function RemoveOutfit()
-	NetworkOutfit()
-	OnChangeOutfit(LocalPlayer())
+function outfitter.RemoveOutfit()
+	outfitter.NetworkOutfit()
+	outfitter.OnChangeOutfit(LocalPlayer())
 end
 
-function BroadcastMyOutfit()
+function outfitter.BroadcastMyOutfit()
 	local model, download_info, _, _, dependency_manifest = LocalPlayer():OutfitInfo()
 
-	if not ShouldMountChildren() then
+	if not outfitter.ShouldMountChildren() then
 		dependency_manifest = nil
 	end
-	dbg("BroadcastMyOutfit", model, download_info)
+	outfitter.dbg("BroadcastMyOutfit", model, download_info)
 
-	NetworkOutfit(model, download_info, dependency_manifest)
+	outfitter.NetworkOutfit(model, download_info, dependency_manifest)
 
 	return model, download_info
 end
 
 -- Distance, friendship and performance filters can change without another network update.
 timer.Create("outfitter_visibility", 0.5, 0, function()
-	if not IsValid(LocalPlayer()) or not IsEnabled() then
+	if not IsValid(LocalPlayer()) or not outfitter.IsEnabled() then
 		return
 	end
 
 	for _, client in player.Iterator() do
 		if not client:IsDormant() then
-			OnPlayerVisible(client)
+			outfitter.OnPlayerVisible(client)
 		end
 	end
 end)

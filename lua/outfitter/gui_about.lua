@@ -1,5 +1,3 @@
-module("outfitter", package.seeall)
-
 local credits = {
 	{
 		"Willox",
@@ -74,6 +72,7 @@ local function add_link(parent, text, url)
 	button:Dock(TOP)
 	button:DockMargin(4, 2, 4, 2)
 	button:SetText(text)
+
 	button.DoClick = function()
 		gui.OpenURL(url)
 	end
@@ -106,6 +105,7 @@ local function add_credit(parent, name, profile, description)
 	avatar.OnMousePressed = link.DoClick
 
 	local label = add_label(row, description)
+
 	row.PerformLayout = function(panel)
 		panel:SetTall(math.max(58, link:GetTall() + label:GetTall() + 18))
 	end
@@ -120,15 +120,15 @@ local function add_credit(parent, name, profile, description)
 end
 
 local function populate(parent)
-	local wrap = parent:Add("DPanel")
-	wrap:DockPadding(4, 4, 4, 4)
-	wrap:Dock(FILL)
+	local container = parent:Add("DPanel")
+	container:DockPadding(4, 4, 4, 4)
+	container:Dock(FILL)
 
-	local scroll = wrap:Add("DScrollPanel")
+	local scroll = container:Add("DScrollPanel")
 	scroll:Dock(FILL)
 
 	local files = file.Find("cache/workshop/*.*", "MOD")
-	add_label(scroll, L("outfitter_wscache", #files), "DermaDefaultBold")
+	add_label(scroll, outfitter.L("outfitter_wscache", #files), "DermaDefaultBold")
 	add_label(scroll, "#outfitter_desc", nil, 14)
 	add_link(scroll, "#outfitter_bugreport", "https://github.com/classic-box/outfitter/issues")
 	add_link(scroll, "#outfitter_getof", "https://steamcommunity.com/sharedfiles/filedetails/?id=3847537889")
@@ -142,14 +142,14 @@ local function populate(parent)
 	add_credit(scroll, client:GetName(), client:SteamID64(), "#outfitter_credits_you")
 end
 
-about_factory = vgui.RegisterTable({ Init = populate }, "EditablePanel")
+outfitter.about_factory = vgui.RegisterTable({ Init = populate }, "EditablePanel")
 
-if IsValid(m_pAboutDlg) then
-	m_pAboutDlg:Remove()
+if IsValid(outfitter.m_pAboutDlg) then
+	outfitter.m_pAboutDlg:Remove()
 end
 
-function GUIAbout()
-	if not IsValid(m_pAboutDlg) then
+function outfitter.GUIAbout()
+	if not IsValid(outfitter.m_pAboutDlg) then
 		local frame = vgui.Create("DFrame")
 		frame:SetTitle("#outfitter_about")
 		frame:SetIcon("icon16/information.png")
@@ -162,14 +162,14 @@ function GUIAbout()
 		frame.btnMaxim:SetVisible(false)
 		frame:Center()
 		populate(frame)
-		m_pAboutDlg = frame
+		outfitter.m_pAboutDlg = frame
 	end
 
 	surface.PlaySound("garrysmod/ui_return.wav")
-	m_pAboutDlg:SetVisible(true)
-	m_pAboutDlg:MakePopup()
+	outfitter.m_pAboutDlg:SetVisible(true)
+	outfitter.m_pAboutDlg:MakePopup()
 
-	return m_pAboutDlg
+	return outfitter.m_pAboutDlg
 end
 
-concommand.Add(Tag .. "_about", GUIAbout, nil, "Open the about/credits dialog")
+concommand.Add("outfitter_about", outfitter.GUIAbout, nil, outfitter.L("outfitter_bout"))

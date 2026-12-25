@@ -1,7 +1,3 @@
-local tag = "outfitter"
-
-module(tag, package.seeall)
-
 local Panel = {}
 
 function Panel:Init()

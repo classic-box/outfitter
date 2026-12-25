@@ -1,11 +1,7 @@
+--[=[
 -- outfitter_status: per-player outfit state, in both realms.
 -- Server: what each player has networked, players with an outfit first, then by userid.
 -- Client: what this client did with it, visible (non-dormant) players first, then by distance.
-
-local tag = "outfitter"
-local net_tag = "OF"
-
-module(tag, package.seeall)
 
 local COL_HEAD = Color(130, 200, 255)
 local COL_DIM = Color(140, 140, 140)
@@ -42,13 +38,13 @@ local function width(rows, key, title, min, max)
 end
 
 local function networked(client)
-	local encoded = client:GetNetData(net_tag)
+	local encoded = client:GetNetData("OF")
 
 	if not encoded then
 		return
 	end
 
-	local model, download_info, dependency_manifest = DecodeOutfitterPayload(encoded)
+	local model, download_info, dependency_manifest = outfitter.DecodeOutfitterPayload(encoded)
 
 	if not model then
 		return
@@ -70,7 +66,7 @@ local function source(download_info, deps)
 end
 
 if SERVER then
-	concommand.Add(tag .. "_status", function(client)
+	concommand.Add("outfitter_status", function(client)
 		if IsValid(client) and not client:IsAdmin() then
 			return
 		end
@@ -126,18 +122,18 @@ local function client_state(client, me, model, download_info)
 		return "none", COL_DIM
 	end
 
-	local rej = GetRejectedRequest(download_info, model)
+	local rej = outfitter.GetRejectedRequest(download_info, model)
 	local rejnote
 
 	if rej ~= nil then
-		rejnote = rej and "rejected: " .. table.concat(UIGetRejectReasons(rej), "; ") or "rejected: model is not in the addon"
+		rejnote = rej and "rejected: " .. table.concat(outfitter.UIGetRejectReasons(rej), "; ") or "rejected: model is not in the addon"
 	end
 
 	if client:GetModel() == model then
 		return rejnote and "worn (rejected model)" or "worn", rejnote and COL_BUSY or COL_OK, rejnote
 	end
 
-	if client ~= me and not IsEnabled() then
+	if client ~= me and not outfitter.IsEnabled() then
 		return "off (outfitter_enabled 0)", COL_DIM
 	end
 
@@ -145,14 +141,14 @@ local function client_state(client, me, model, download_info)
 		return "loading", COL_BUSY
 	end
 
-	local err = client.outfitter_last_error and api.describe_outfit_error(client)
+	local err = client.outfitter_last_error and outfitter.api.describe_outfit_error(client)
 
 	if err then
 		return "error", COL_BAD, err .. (rejnote and " / " .. rejnote or "")
 	end
 
-	if api.is_blocked(model) then
-		return "blocked", COL_BAD, L("outfitter_err_blocklisted")
+	if outfitter.api.is_blocked(model) then
+		return "blocked", COL_BAD, outfitter.L("outfitter_err_blocklisted")
 	end
 
 	if rejnote then
@@ -163,11 +159,11 @@ local function client_state(client, me, model, download_info)
 		return "dormant", COL_DIM, "applies when the player is visible to you"
 	end
 
-	if client ~= me and VisibleFilter(me, client) then
+	if client ~= me and outfitter.VisibleFilter(me, client) then
 		return "too far", COL_DIM, "beyond outfitter_distance"
 	end
 
-	local hist = download_info and _load_info_history[download_info]
+	local hist = download_info and outfitter._load_info_history[download_info]
 
 	if hist and hist.state then
 		return "pending (" .. tostring(hist.state) .. ")", COL_BUSY
@@ -178,7 +174,7 @@ end
 
 -- Prints every player, visible (non-dormant) ones first, then by distance.
 -- verbose adds original model, skin/bodygroups and load history per player.
-function PrintPlayerStatus(verbose)
+function outfitter.PrintPlayerStatus(verbose)
 	local me = LocalPlayer()
 
 	if not IsValid(me) then
@@ -230,9 +226,9 @@ function PrintPlayerStatus(verbose)
 		COL_DIM,
 		string.format(
 			"enabled=%s  maxsize=%s  distance=%s\n",
-			tostring(IsEnabled()),
-			NiceLimitSize(OutfitMaxSize()),
-			GetDistance() and tostring(math.floor(GetDistance())) or "off"
+			tostring(outfitter.IsEnabled()),
+			outfitter.NiceLimitSize(outfitter.OutfitMaxSize()),
+			outfitter.GetDistance() and tostring(math.floor(outfitter.GetDistance())) or "off"
 		)
 	)
 	local wm = width(rows, "mdl", "model", 10, 90)
@@ -257,7 +253,7 @@ function PrintPlayerStatus(verbose)
 
 		if verbose then
 			local _, _, skin, bodygroups = p:OutfitInfo()
-			local hist = r.download_info and _load_info_history[r.download_info]
+			local hist = r.download_info and outfitter._load_info_history[r.download_info]
 			MsgC(
 				COL_DIM,
 				string.format(
@@ -273,8 +269,8 @@ function PrintPlayerStatus(verbose)
 	end
 end
 
-concommand.Add(tag .. "_status", function()
-	PrintPlayerStatus(false)
+concommand.Add("outfitter_status", function()
+	outfitter.PrintPlayerStatus(false)
 end, nil, "List each player's outfit and what this client did with it")
 
 concommand.Add("outfitter_dump", function()
@@ -284,10 +280,10 @@ concommand.Add("outfitter_dump", function()
 	local COL_NONE = Color(140, 140, 140)
 	local COL_KEY = Color(200, 200, 200)
 
-	PrintPlayerStatus(true)
+	outfitter.PrintPlayerStatus(true)
 
 	MsgC(COL_SECTION, "\n=== Crash blacklist ===\n")
-	local crashlist = GetCrashList()
+	local crashlist = outfitter.GetCrashList()
 
 	if crashlist and next(crashlist) then
 		for key, vals in pairs(crashlist) do
@@ -300,7 +296,7 @@ concommand.Add("outfitter_dump", function()
 	end
 
 	MsgC(COL_SECTION, "\n=== Autoload ===\n")
-	local autoload = util.GetPData("0", tag .. "_autowear")
+	local autoload = util.GetPData("0", "outfitter_autowear")
 
 	if autoload and autoload ~= "" and autoload ~= "nil" then
 		MsgC(COL_VALUE, autoload .. "\n")
@@ -309,7 +305,7 @@ concommand.Add("outfitter_dump", function()
 	end
 
 	MsgC(COL_SECTION, "\n=== Blocklist ===\n")
-	local blocklist = api.get_blocklist()
+	local blocklist = outfitter.api.get_blocklist()
 
 	if blocklist and next(blocklist) then
 		for model in pairs(blocklist) do
@@ -320,7 +316,7 @@ concommand.Add("outfitter_dump", function()
 	end
 
 	MsgC(COL_SECTION, "\n=== History (played models) ===\n")
-	local hist = UIGetHistory()
+	local hist = outfitter.UIGetHistory()
 
 	if hist and next(hist) then
 		for i, v in ipairs(hist) do
@@ -334,3 +330,4 @@ concommand.Add("outfitter_dump", function()
 		MsgC(COL_NONE, "none\n")
 	end
 end, nil, "Dump players, autoload config, blocklist, and played models history")
+]=]

@@ -108,7 +108,8 @@ local FLAG_NAMES = {
 local MDL = {}
 local Meta = {
 	__index = MDL,
-	__tostring = function(self)
+
+	__tostring = function(_)
 		return "MDL Parser"
 	end,
 }
@@ -190,10 +191,10 @@ local function get_page(self, index)
 		self.page_count = 0
 	end
 
-	local f = self.file
-	f:Seek(self.initial_offset + index * PAGE_SIZE)
+	local handle = self.file
+	handle:Seek(self.initial_offset + index * PAGE_SIZE)
 
-	page = f:Read(PAGE_SIZE) or ""
+	page = handle:Read(PAGE_SIZE) or ""
 
 	self.pages[index] = page
 	self.page_count = self.page_count + 1
@@ -206,12 +207,12 @@ local function peek(self, offset, size)
 		return nil
 	end
 
-	local rem = offset % PAGE_SIZE
-	local index = (offset - rem) / PAGE_SIZE
+	local page_offset = offset % PAGE_SIZE
+	local index = (offset - page_offset) / PAGE_SIZE
 	local page = get_page(self, index)
 
-	if rem + size <= PAGE_SIZE then
-		local str = string.sub(page, rem + 1, rem + size)
+	if page_offset + size <= PAGE_SIZE then
+		local str = string.sub(page, page_offset + 1, page_offset + size)
 
 		if #str ~= size then
 			return nil
@@ -222,7 +223,7 @@ local function peek(self, offset, size)
 
 	local parts = {}
 	local remaining = size
-	local from = rem + 1
+	local from = page_offset + 1
 
 	while remaining > 0 do
 		local want = math.min(remaining, PAGE_SIZE - from + 1)
@@ -247,16 +248,16 @@ local function peek(self, offset, size)
 end
 
 local function peek_cstring(self, offset)
-	local rem = offset % PAGE_SIZE
-	local index = (offset - rem) / PAGE_SIZE
+	local page_offset = offset % PAGE_SIZE
+	local index = (offset - page_offset) / PAGE_SIZE
 	local page = get_page(self, index)
-	local nul = string.find(page, "\0", rem + 1, true)
+	local nul = string.find(page, "\0", page_offset + 1, true)
 
 	if nul then
-		return string.sub(page, rem + 1, nul - 1)
+		return string.sub(page, page_offset + 1, nul - 1)
 	end
 
-	local parts = { string.sub(page, rem + 1) }
+	local parts = { string.sub(page, page_offset + 1) }
 
 	for _ = 1, MAX_STRING_PAGES do
 		if #page < PAGE_SIZE then
@@ -303,34 +304,34 @@ local function read_name(self, offset)
 	return peek_cstring(self, offset)
 end
 
-local function read_ints(self, buf, pos, names)
+local function read_ints(self, buffer, pos, names)
 	for i = 1, #names do
-		self[names[i]] = i32(buf, pos)
+		self[names[i]] = i32(buffer, pos)
 		pos = pos + 4
 	end
 
 	return pos
 end
 
-function Open(f)
-	local owns_file = isstring(f)
+function Open(handle)
+	local owns_file = isstring(handle)
 
 	if owns_file then
-		f = file.Open(f, "rb", "GAME")
+		handle = file.Open(handle, "rb", "GAME")
 	end
 
-	if not f then
+	if not handle then
 		return nil, "invalid file"
 	end
 
-	local initial_offset = f:Tell()
-	local page = f:Read(PAGE_SIZE) or ""
+	local initial_offset = handle:Tell()
+	local page = handle:Read(PAGE_SIZE) or ""
 
 	local version = #page >= HEADER_OFFSET and string.sub(page, 1, 4) == "IDST" and i32(page, 5)
 
 	if not version or version > MAX_FORMAT then
 		if owns_file then
-			f:Close()
+			handle:Close()
 		end
 
 		if version then
@@ -341,7 +342,7 @@ function Open(f)
 	end
 
 	return setmetatable({
-		file = f,
+		file = handle,
 		version = version,
 		initial_offset = initial_offset,
 		pages = { [0] = page },
@@ -358,8 +359,8 @@ function MDL:GetFile()
 end
 
 function MDL:Close()
-	local f = self.file
-	f:Close()
+	local handle = self.file
+	handle:Close()
 
 	self.file = false
 	self.pages = {}
@@ -383,22 +384,22 @@ function MDL:HasFlag(flag)
 end
 
 function MDL:ListFlags()
-	local t = {}
+	local flags = {}
 
 	for i = 0, #FLAG_NAMES do
 		if self:HasFlag(2 ^ i) then
-			t[FLAG_NAMES[i]] = true
+			flags[FLAG_NAMES[i]] = true
 		end
 	end
 
-	return t
+	return flags
 end
 
-function MDL:Validate(filesize)
-	local size = self.dataLength
-	local fsize = filesize or (file_size(self) - self.initial_offset)
+function MDL:Validate(file_length)
+	local expected_size = self.dataLength
+	local actual_size = file_length or (file_size(self) - self.initial_offset)
 
-	if fsize ~= size then
+	if actual_size ~= expected_size then
 		return nil, "size"
 	end
 
@@ -412,30 +413,30 @@ function MDL:ParseHeader()
 
 	self.parsed_header = false
 
-	local buf = peek(self, HEADER_OFFSET, HEADER_SIZE)
+	local buffer = peek(self, HEADER_OFFSET, HEADER_SIZE)
 
-	if not buf then
+	if not buffer then
 		return self:_ParseFail("eof")
 	end
 
-	local name = string.sub(buf, 5, 68)
+	local name = string.sub(buffer, 5, 68)
 	local nul = string.find(name, "\0", 1, true)
 
-	self.checksum = string.sub(buf, 1, 4)
+	self.checksum = string.sub(buffer, 1, 4)
 	self.name = nul and string.sub(name, 1, nul - 1) or name
-	self.dataLength = i32(buf, 69)
+	self.dataLength = i32(buffer, 69)
 
-	local pos = read_ints(self, buf, 145, HEADER_INTS_1)
+	local pos = read_ints(self, buffer, 145, HEADER_INTS_1)
 
-	self.mass = f32(buf, pos)
+	self.mass = f32(buffer, pos)
 
-	pos = read_ints(self, buf, pos + 4, HEADER_INTS_2)
+	pos = read_ints(self, buffer, pos + 4, HEADER_INTS_2)
 
-	self.directionaldotproduct = string.sub(buf, pos, pos)
-	self.rootLod = string.sub(buf, pos + 1, pos + 1)
-	self.numAllowedRootLods = string.sub(buf, pos + 2, pos + 2)
+	self.directionaldotproduct = string.sub(buffer, pos, pos)
+	self.rootLod = string.sub(buffer, pos + 1, pos + 1)
+	self.numAllowedRootLods = string.sub(buffer, pos + 2, pos + 2)
 
-	read_ints(self, buf, pos + 4, HEADER_INTS_3)
+	read_ints(self, buffer, pos + 4, HEADER_INTS_3)
 
 	self.parsed_header = true
 
@@ -443,13 +444,13 @@ function MDL:ParseHeader()
 end
 
 function MDL:IncludedModels()
-	local t = self.included_models
+	local included_models = self.included_models
 
-	if t then
-		return t
+	if included_models then
+		return included_models
 	end
 
-	t = {}
+	included_models = {}
 
 	local index = self.includemodel_index
 	local count = self.includemodel_count
@@ -467,12 +468,12 @@ function MDL:IncludedModels()
 	end
 
 	for i = 1, count do
-		t[i] = { read_name(self, labels[i]), read_name(self, names[i]) }
+		included_models[i] = { read_name(self, labels[i]), read_name(self, names[i]) }
 	end
 
-	self.included_models = t
+	self.included_models = included_models
 
-	return t
+	return included_models
 end
 
 function MDL:offsetAttachment(i)
@@ -497,25 +498,25 @@ function MDL:SurfaceName()
 end
 
 function MDL:Attachments()
-	local t = self.attachment_nameslist
+	local attachments = self.attachment_nameslist
 
-	if t then
-		return t
+	if attachments then
+		return attachments
 	end
 
-	t = {}
+	attachments = {}
 
 	for i = 0, self.attachment_count - 1 do
 		local pos = self:offsetAttachment(i)
 		local record = read_bytes(self, pos, 8)
 		local name = read_name(self, pos + i32(record, 1))
 
-		table.insert(t, { name, u32(record, 5) })
+		table.insert(attachments, { name, u32(record, 5) })
 	end
 
-	self.attachment_nameslist = t
+	self.attachment_nameslist = attachments
 
-	return t
+	return attachments
 end
 
 function MDL:offsetTexture(i)
@@ -525,31 +526,31 @@ function MDL:offsetTexture(i)
 end
 
 function MDL:Textures()
-	local t = self.texture_nameslist
+	local textures = self.texture_nameslist
 
-	if t then
-		return t
+	if textures then
+		return textures
 	end
 
-	t = {}
+	textures = {}
 
 	for i = 0, self.texture_count - 1 do
 		local pos = self:offsetTexture(i)
 		local name = read_name(self, pos + read_i32(self, pos))
 
-		table.insert(t, { name })
+		table.insert(textures, { name })
 	end
 
-	self.texture_nameslist = t
+	self.texture_nameslist = textures
 
-	return t
+	return textures
 end
 
 function MDL:ParseSkins()
-	local skintable = self.skintable
+	local skins = self.skintable
 
-	if skintable then
-		return skintable
+	if skins then
+		return skins
 	end
 
 	local textures = self:Textures()
@@ -562,33 +563,33 @@ function MDL:ParseSkins()
 	local data = read_bytes(self, index, math.max(0, families * references * 2))
 	local pos = 1
 
-	skintable = {}
+	skins = {}
 
 	for i = 1, families do
 		local row = {}
-		skintable[i] = row
+		skins[i] = row
 
 		for j = 1, references do
-			local lo, hi = string.byte(data, pos, pos + 1)
+			local low, high = string.byte(data, pos, pos + 1)
 			pos = pos + 2
 
-			row[j] = textures[lo + hi * 256 + 1]
+			row[j] = textures[low + high * 256 + 1]
 		end
 	end
 
-	self.skintable = skintable
+	self.skintable = skins
 
-	return skintable
+	return skins
 end
 
 function MDL:TextureDirs()
-	local t = self.texturedirs
+	local directories = self.texturedirs
 
-	if t then
-		return t
+	if directories then
+		return directories
 	end
 
-	t = {}
+	directories = {}
 
 	local offsets = {}
 
@@ -602,13 +603,13 @@ function MDL:TextureDirs()
 		local name = read_name(self, offsets[i])
 
 		if name then
-			table.insert(t, name)
+			table.insert(directories, name)
 		end
 	end
 
-	self.texturedirs = t
+	self.texturedirs = directories
 
-	return t
+	return directories
 end
 
 function MDL:offsetBodyPart(i)
@@ -618,13 +619,13 @@ function MDL:offsetBodyPart(i)
 end
 
 function MDL:BodyParts()
-	local t = self.bodyparts
+	local parts = self.bodyparts
 
-	if t then
-		return t
+	if parts then
+		return parts
 	end
 
-	t = {}
+	parts = {}
 
 	self:ParseHeader()
 
@@ -633,7 +634,7 @@ function MDL:BodyParts()
 		local record = read_bytes(self, pos, BODYPART_SIZE)
 		local name = read_name(self, pos + i32(record, 1))
 
-		table.insert(t, {
+		table.insert(parts, {
 			this = pos,
 			name = name,
 			base = u32(record, 9),
@@ -642,9 +643,9 @@ function MDL:BodyParts()
 		})
 	end
 
-	self.bodyparts = t
+	self.bodyparts = parts
 
-	return t
+	return parts
 end
 
 function MDL:offsetBodyPartModel(part, i)
@@ -676,15 +677,15 @@ function MDL:BodyPartModel(part, i)
 end
 
 function MDL:BodyPartsEx()
-	local t = self.bodypartsx
+	local parts = self.bodypartsx
 
-	if t then
-		return t
+	if parts then
+		return parts
 	end
 
 	self:ParseHeader()
 
-	t = {}
+	parts = {}
 
 	for i, source in ipairs(self:BodyParts()) do
 		local part = {
@@ -700,12 +701,12 @@ function MDL:BodyPartsEx()
 			table.insert(part.models, self:BodyPartModel(part, j))
 		end
 
-		t[i] = part
+		parts[i] = part
 	end
 
-	self.bodypartsx = t
+	self.bodypartsx = parts
 
-	return t
+	return parts
 end
 
 function MDL:offsetBone(i)
@@ -715,36 +716,36 @@ function MDL:offsetBone(i)
 end
 
 function MDL:BoneNames()
-	local t = self.bone_nameslist
+	local bones = self.bone_nameslist
 
-	if t then
-		return t
+	if bones then
+		return bones
 	end
 
-	t = {}
+	bones = {}
 
 	for i = 0, self.bone_count - 1 do
 		local pos = self:offsetBone(i)
 
-		table.insert(t, read_name(self, pos + read_i32(self, pos)))
+		table.insert(bones, read_name(self, pos + read_i32(self, pos)))
 	end
 
-	self.bone_nameslist = t
+	self.bone_nameslist = bones
 
-	return t
+	return bones
 end
 
 function MDL:SeekTo(offset)
-	local f = self.file
-	local off = self.initial_offset + offset
+	local handle = self.file
+	local absolute_offset = self.initial_offset + offset
 
-	if off > file_size(self) then
+	if absolute_offset > file_size(self) then
 		return false
 	end
 
-	f:Seek(off)
+	handle:Seek(absolute_offset)
 
-	return f:Tell() == off
+	return handle:Tell() == absolute_offset
 end
 
 function MDL:Tell()
@@ -753,16 +754,16 @@ end
 
 local Builder = {}
 
-function Builder:SetBodygroup(group, val)
+function Builder:SetBodygroup(group, value)
 	assert(group)
-	assert(val)
+	assert(value)
 
 	local bodypart = self.data[group]
 
 	if not bodypart then
 		for _, candidate in next, self.data do
 			if candidate.name == group then
-				-- there can be duplicates, choose the last one
+				-- Prefer the last matching group with multiple options.
 				if candidate.nummodels > 1 then
 					bodypart = candidate
 				else
@@ -782,13 +783,13 @@ function Builder:SetBodygroup(group, val)
 		return false, 2, "no such part"
 	end
 
-	local cur = math.floor(self.bodynum / bodypart.base) % bodypart.nummodels
+	local current = math.floor(self.bodynum / bodypart.base) % bodypart.nummodels
 
-	if val >= bodypart.nummodels then
-		return false, 3, "no such model number", cur -- we could not set the right one
+	if value >= bodypart.nummodels then
+		return false, 3, "no such model number", current
 	end
 
-	self.bodynum = math.floor(self.bodynum - math.floor(cur * bodypart.base) + math.floor(val * bodypart.base))
+	self.bodynum = math.floor(self.bodynum - math.floor(current * bodypart.base) + math.floor(value * bodypart.base))
 
 	return true
 end
@@ -799,16 +800,16 @@ function Builder:GetValue()
 	return self.bodynum
 end
 
-function Builder:Reset(m)
-	self.bodynum = m or 0
+function Builder:Reset(value)
+	self.bodynum = value or 0
 end
 
 function Builder:GetData()
 	return self.data
 end
 
-function BodyPartBuilder(t, cur)
-	assert(t, "need bodypart data")
+function BodyPartBuilder(parts, current)
+	assert(parts, "need bodypart data")
 
-	return setmetatable({ data = t, bodynum = cur or 0 }, { __index = Builder })
+	return setmetatable({ data = parts, bodynum = current or 0 }, { __index = Builder })
 end

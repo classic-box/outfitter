@@ -1,7 +1,4 @@
-local tag = "outfitter"
-module(tag, package.seeall)
-
-CreateClientConVar("outfitter_gui_focusdim", "0", true, false, "Dim GUI when mouse leaves window")
+CreateClientConVar("outfitter_gui_focusdim", "0", true, false, outfitter.L("outfitter_dimguitip"))
 local DFrame = baseclass.Get("DFrame")
 local DButton = baseclass.Get("DButton")
 local DPanel = baseclass.Get("DPanel")
@@ -24,6 +21,7 @@ local function build_settings(settings_panel)
 		local divider = add_setting("EditablePanel")
 		divider:SetTall(2)
 		divider:DockMargin(1, 24, 1, 2)
+
 		divider.Paint = function(_, w, h)
 			surface.SetDrawColor(240, 240, 240, 200)
 			surface.DrawRect(0, 0, w, h)
@@ -64,7 +62,7 @@ local function build_settings(settings_panel)
 		return button
 	end
 
-	checkbox("enabled", "gameui_enabled", "on_tip", 0)
+	checkbox("enabled", "outfitter_on", "on_tip", 0)
 	checkbox("friendsonly", "outfitter_friendsonly", "friendsonlytip")
 	add_divider()
 	slider("distance", "dldistance", 5000, 12)
@@ -77,15 +75,18 @@ local function build_settings(settings_panel)
 	distance:AddChoice("#outfitter_sao", "0")
 	distance:AddChoice("#outfitter_noo", "1")
 	distance:SetConVar("outfitter_distance_mode")
+
 	distance.OnSelect = function(_, _, _, data)
 		GetConVar("outfitter_distance_mode"):SetInt(tonumber(data))
 	end
+
 	distance:DockMargin(0, 12, 0, 0)
 
 	add_divider()
 	slider("maxsize", "maxdlsize", 256, 4)
+
 	local hint = add_setting("DLabel")
-	hint:SetText(OutfitDefaultMaxSizeText())
+	hint:SetText(outfitter.OutfitDefaultMaxSizeText())
 	hint:SetDark(true)
 	hint:SizeToContents()
 	hint:DockMargin(1, 2, 1, 1)
@@ -104,10 +105,10 @@ local function build_settings(settings_panel)
 	label:DockMargin(1, 4, 1, 1)
 
 	local combo = add_setting("DComboBox")
-	SetupHTTPModeCombo(combo)
+	outfitter.SetupHTTPModeCombo(combo)
 	combo:DockMargin(1, 1, 1, 1)
 	checkbox("allow_unsafe_http", "outfitter_untrustedurl", "untrustedurltip")
-	action("compress", "compress", UIOpenCompressMenu):SetTooltip("#outfitter_compresstip")
+	action("compress", "compress", outfitter.UIOpenCompressMenu):SetTooltip("#outfitter_compresstip")
 
 	add_divider()
 	checkbox("dbg", "outfitter_debug", "debugtip", 14)
@@ -120,19 +121,20 @@ local function build_settings(settings_panel)
 	action("clrmdlblacklist", "tag_blue_delete", function()
 		RunConsoleCommand("outfitter_blacklist_clear")
 	end)
-	action("fixfullupdate", "transmit_error", Fullupdate)
+
+	action("fixfullupdate", "transmit_error", outfitter.Fullupdate)
 	action("fixlplyanim", "transmit_error", function()
-		FixLocalPlayerAnimations(true)
+		outfitter.FixLocalPlayerAnimations(true)
 	end)
 end
 
 local function build_blocklist(blocklist_panel)
 	blocklist_panel:DockPadding(2, 1, 2, 1)
 
-	local txt = blocklist_panel:Add("DLabel", "infomsg")
-	txt:Dock(TOP)
-	txt:SetText("#outfitter_titlebl")
-	txt:SetWrap(true)
+	local heading = blocklist_panel:Add("DLabel", "infomsg")
+	heading:Dock(TOP)
+	heading:SetText("#outfitter_titlebl")
+	heading:SetWrap(true)
 
 	local nsfw_toggle = blocklist_panel:Add("DCheckBoxLabel", "nsfwtoggle")
 	nsfw_toggle:SetConVar("nsfw")
@@ -143,23 +145,24 @@ local function build_blocklist(blocklist_panel)
 	if nsfw_toggle.Label then
 		nsfw_toggle.Label:SetDark(true)
 	end
+
 	nsfw_toggle:DockMargin(1, 0, 1, 1)
 	nsfw_toggle:Dock(TOP)
 
 	local blocklist_input = blocklist_panel:Add("DTextEntry", "blocklist")
 	blocklist_input:SetSize(100, 200)
 	blocklist_input:Dock(FILL)
-	blocklist_input:SetValue(table.concat(GetTitleBlocklist(), "\n"))
+	blocklist_input:SetValue(table.concat(outfitter.GetTitleBlocklist(), "\n"))
 	blocklist_input:SetMultiline(true)
 	blocklist_input:SetVerticalScrollbarEnabled(true)
 	blocklist_input:SetAllowNonAsciiCharacters(true)
 	blocklist_input:SetEditable(true)
 	blocklist_input:SetTooltip("#outfitter_title_blacklist")
-	blocklist_input:SetPlaceholderText("#outfitter_title_blacklist")
+	blocklist_input:SetPlaceholderText(outfitter.L("outfitter_title_blacklist"))
 
 	function blocklist_input.OnLoseFocus()
-		SetTitleBlocklist(blocklist_input:GetValue())
-		blocklist_input:SetValue(table.concat(GetTitleBlocklist(), "\n"))
+		outfitter.SetTitleBlocklist(blocklist_input:GetValue())
+		blocklist_input:SetValue(table.concat(outfitter.GetTitleBlocklist(), "\n"))
 	end
 end
 
@@ -168,6 +171,7 @@ function Content:BuildHistory(history_panel)
 
 	local scroll = history_panel:Add("DScrollPanel", "mdlhistscroll")
 	scroll:Dock(FILL)
+
 	local history_list = scroll:Add("DIconLayout", "mdlhist")
 	history_list:DockMargin(4, 4, 4, 4)
 
@@ -185,11 +189,12 @@ function Content:BuildHistory(history_panel)
 	self.btn_clearhist = clear_history
 
 	clear_history:Dock(BOTTOM)
+	clear_history:SetText("#outfitter_clear_history")
 
-	clear_history:SetText("#gameui_clearbutton")
 	clear_history.DoClick = function()
-		UIClearHistory()
+		outfitter.UIClearHistory()
 	end
+
 	clear_history:DockMargin(0, 5, 0, 0)
 	clear_history:SetImage("icon16/bin.png")
 end
@@ -202,23 +207,27 @@ function Content:BuildActions(controls)
 	local save_button = save_row:Add("DButton", "Autowear button")
 	self.btn_autowear = save_button
 	save_button:SetTooltip("#outfitter_autoweartip")
-	save_button:SetText("#makepersistent")
+	save_button:SetText("#outfitter_save_current")
 	save_button:Dock(FILL)
 	save_button:SizeToContents()
+
 	save_button.DoClick = function()
-		local m = DermaMenu()
-		m:AddOption("#makepersistent", function()
-			SetAutowear()
+		local menu = DermaMenu()
+		menu:AddOption("#outfitter_save_current", function()
+			outfitter.SetAutowear()
 		end):SetIcon("icon16/vcard_edit.png")
-		local saved = GetAutowear()
-		local opt = m:AddOption("#outfitter_loadsaved", function()
-			co(coDoAutowear)
+
+		local saved = outfitter.GetAutowear()
+		local load_option = menu:AddOption("#outfitter_loadsaved", function()
+			outfitter.co(outfitter.coDoAutowear)
 		end)
-		opt:SetIcon("icon16/transmit_go.png")
-		opt:SetEnabled(saved and true or false)
-		opt:SetTooltip(saved and L("outfitter_loadsavedtip", MDLToUI(saved.mdl)) or L("outfitter_loadsavednone"))
-		m:Open()
+
+		load_option:SetIcon("icon16/transmit_go.png")
+		load_option:SetEnabled(saved and true or false)
+		load_option:SetTooltip(saved and outfitter.L("outfitter_loadsavedtip", outfitter.MDLToUI(saved.mdl)) or outfitter.L("outfitter_loadsavednone"))
+		menu:Open()
 	end
+
 	save_button:SetImage("icon16/disk.png")
 
 	local send_row = controls:Add("EditablePanel", "container")
@@ -228,14 +237,17 @@ function Content:BuildActions(controls)
 	local send_button = send_row:Add("DButton", "Send button")
 	self.btn_send = send_button
 	send_button:Dock(LEFT)
-	send_button:SetText("#gameui_submit")
+	send_button:SetText("#outfitter_submit")
 	send_button:SetTooltip("#outfitter_broadcastof")
+
 	send_button.DoClick = function()
-		UIBroadcastMyOutfit()
+		outfitter.UIBroadcastMyOutfit()
 		send_button._set_enabled = false
 		self:GetParent():Hide()
 	end
+
 	send_button:SetImage("icon16/transmit.png")
+
 	send_button.PerformLayout = function(button, w, h)
 		DButton.PerformLayout(button, w, h)
 		button:SetWide(button:GetParent():GetWide() * 0.5)
@@ -243,13 +255,13 @@ function Content:BuildActions(controls)
 
 	self.btnSendOutfit = send_button
 
-	function send_button.SetEnabled2(button, v)
-		button:SetDisabled(not v)
-		button._set_enabled = v
+	function send_button.SetEnabled2(button, enabled)
+		button:SetDisabled(not enabled)
+		button._set_enabled = enabled
 	end
 
 	send_button.PaintOver = function(button, w, h)
-		if button._set_enabled and UIGetChosenMDL() and UIGetMDLList() then
+		if button._set_enabled and outfitter.UIGetChosenMDL() and outfitter.UIGetMDLList() then
 			surface.SetDrawColor(55, 240, 55, 40 + 25 * math.sin(RealTime() * 7) ^ 2)
 			surface.DrawRect(1, 1, w - 2, h - 2)
 		end
@@ -258,22 +270,26 @@ function Content:BuildActions(controls)
 	local clear_button = send_row:Add("DButton", "Clear button")
 	self.btn_clear = clear_button
 	clear_button:SetTooltip("#outfitter_remoutfit")
-	clear_button:SetText("#gameui_cancel")
+	clear_button:SetText("#outfitter_remove")
 	clear_button:Dock(FILL)
 	clear_button:SizeToContents()
+
 	clear_button.DoClick = function()
-		UICancelAll()
+		outfitter.UICancelAll()
 	end
+
 	clear_button:SetImage("icon16/cancel.png")
 
 	local camera_button = controls:Add("DButton", "thirdperson")
-	camera_button:SetText("#tool.camera.name")
+	camera_button:SetText("#outfitter_camera")
 	camera_button:SetTooltip("#outfitter_thirdptip")
 	camera_button:Dock(TOP)
 	camera_button:DockMargin(16, 2, 16, 1)
+
 	camera_button.DoClick = function()
-		ToggleThirdperson()
+		outfitter.ToggleThirdperson()
 	end
+
 	camera_button:SetImage("icon16/find.png")
 
 	self.bg_edit_disabled = vgui.Create("DLabel", controls, "bodygroups disabled label")
@@ -284,7 +300,7 @@ function Content:BuildActions(controls)
 	self.bg_edit_disabled:SetWrap(true)
 	self.bg_edit_disabled:SetAutoStretchVertical(true)
 
-	self.bg_edit = vgui.CreateFromTable(bodygroups_factor, controls, "bodygroups editor")
+	self.bg_edit = vgui.CreateFromTable(outfitter.bodygroups_factor, controls, "bodygroups editor")
 	self.bg_edit:Dock(TOP)
 	self.bg_edit:DockMargin(0, 4, 0, 0)
 end
@@ -296,7 +312,7 @@ function Content:RefreshBGE()
 	local ok, ready = pcall(self.bg_edit.SetModel, self.bg_edit, model)
 
 	if not ok then
-		dbgelvl(3, ready)
+		outfitter.dbgelvl(3, ready)
 		self.bg_edit:Clear()
 		ready = false
 	end
@@ -311,15 +327,17 @@ function Content:BuildPicker(controls)
 		self.btn_choose = choose_button
 
 		choose_button:Dock(TOP)
-		choose_button:SetText("#open_workshop")
+		choose_button:SetText("#outfitter_openws")
 		choose_button:SetTooltip("#outfitter_choosemdl")
 
 		choose_button.DoClick = function()
 			self:GetParent():Hide()
-			GUIWantChangeModel(nil, true)
+			outfitter.GUIWantChangeModel(nil, true)
 		end
+
 		choose_button:DockMargin(0, 4, 1, 8)
 		choose_button:SetImage("icon16/folder_user.png")
+
 		choose_button.PaintOver = function(button, w, h)
 			if not next(self.mdllist:GetLines()) then
 				button:NoClipping(false)
@@ -331,13 +349,14 @@ function Content:BuildPicker(controls)
 			end
 		end
 	end
-	do
-		local wrap = controls:Add("EditablePanel", "url wrap")
-		wrap:Dock(TOP)
-		wrap:DockMargin(0, 4, 1, 8)
-		wrap:SetTall(28)
 
-		local entry = wrap:Add("DTextEntry", "url input")
+	do
+		local input_row = controls:Add("EditablePanel", "url wrap")
+		input_row:Dock(TOP)
+		input_row:DockMargin(0, 4, 1, 8)
+		input_row:SetTall(28)
+
+		local entry = input_row:Add("DTextEntry", "url input")
 		self.input_mdlsource = entry
 
 		entry:Dock(FILL)
@@ -345,16 +364,16 @@ function Content:BuildPicker(controls)
 		entry:SetPlaceholderText("https://steamcommunity.com/sharedfiles/filedetails/?id=1234")
 
 		local function submit_url(url)
-			local workshop_id = UrlToWorkshopID(url, true)
-			dbg("GUI", "UrlToWorkshopID", url, workshop_id)
+			local workshop_id = outfitter.UrlToWorkshopID(url, true)
+			outfitter.dbg("GUI", "UrlToWorkshopID", url, workshop_id)
 
 			if workshop_id then
 				self:GetParent():Hide()
 				surface.PlaySound("npc/vort/claw_swing1.wav")
-				UIChoseWorkshop(workshop_id, true, true)
-			elseif IsHTTPURL(url) and CheckOwnHTTPURL(url) then
+				outfitter.UIChoseWorkshop(workshop_id, true, true)
+			elseif outfitter.IsHTTPURL(url) and outfitter.CheckOwnHTTPURL(url) then
 				self:GetParent():Hide()
-				UIChoseHTTPGMA(url, true)
+				outfitter.UIChoseHTTPGMA(url, true)
 			else
 				surface.PlaySound("common/warning.wav")
 			end
@@ -363,11 +382,11 @@ function Content:BuildPicker(controls)
 		entry.OnEnter = function()
 			local url = string.Trim(entry:GetValue())
 
-			if UrlToWorkshopID(url, true) or not IsHTTPURL(url) or IsDirectGMAURL(url) or not GetConVar(tag .. "_debug_cefcheck"):GetBool() then
+			if outfitter.UrlToWorkshopID(url, true) or not outfitter.IsHTTPURL(url) or outfitter.IsDirectGMAURL(url) then
 				return submit_url(url)
 			end
 
-			CheckCEFCodec(function(codec_ok)
+			outfitter.CheckCEFCodec(function(codec_ok)
 				if not IsValid(self) then
 					return
 				end
@@ -399,46 +418,48 @@ function Content:BuildPicker(controls)
 	dependencies:SetImage("icon16/bricks.png")
 	dependencies:SetTooltip("#outfitter_review_deps")
 	dependencies:SetVisible(false)
+
 	dependencies.DoClick = function()
-		local workshop_id = UIGetWSID()
+		local workshop_id = outfitter.UIGetWSID()
 
 		if not workshop_id then
 			return
 		end
 
-		co(function()
-			local dependency_manifest, err = coUIReviewDependencies(workshop_id, UIGetDependencyManifest())
+		outfitter.co(function()
+			local dependency_manifest, err = outfitter.coUIReviewDependencies(workshop_id, outfitter.UIGetDependencyManifest())
 
-			if workshop_id ~= UIGetWSID() or dependency_manifest == false then
+			if workshop_id ~= outfitter.UIGetWSID() or dependency_manifest == false then
 				return
 			end
 
 			if not dependency_manifest then
-				return UIError(L("outfitter_depreviewfailed", err))
+				return outfitter.UIError(outfitter.L("outfitter_depreviewfailed", err))
 			end
 
-			UIApplyDependencyManifest(dependency_manifest)
-			GUIRefresh()
+			outfitter.UIApplyDependencyManifest(dependency_manifest)
+			outfitter.GUIRefresh()
 		end)
 	end
 
 	local model_list = controls:Add("DListView", "modelname")
 	model_list:SetMultiSelect(false)
-	model_list:AddColumn("#gameui_playermodel")
+	model_list:AddColumn("#outfitter_player_model")
 	self.mdllist = model_list
 	model_list:SetTooltip("#outfitter_choose_of")
 	model_list:DockMargin(0, 5, 0, 0)
 	model_list:Dock(TOP)
 	model_list:SetTall(200)
-	model_list.OnRowSelected = function(_, n, itm)
-		local result = GUIChooseMDL(n)
+
+	model_list.OnRowSelected = function(_, index, _)
+		local result = outfitter.GUIChooseMDL(index)
 
 		if not result then
 			surface.PlaySound("common/warning.wav")
 		end
 	end
 
-	model_list.PaintOver = function(b, w, h)
+	model_list.PaintOver = function(_, w, h)
 		if next(model_list:GetLines()) and not model_list:GetSelectedLine() then
 			model_list:NoClipping(false)
 			surface.SetDrawColor(255, 66, 22, 255 * 0.5 + 255 * 0.3 * math.sin(RealTime() * 4))
@@ -471,27 +492,32 @@ function Content:Init()
 
 	local history_panel = self:Add("EditablePanel")
 	self.mdlhistpanel = history_panel
-	sheet:AddSheet("#servers_history", history_panel, "icon16/user.png")
+	sheet:AddSheet("#outfitter_tab_history", history_panel, "icon16/user.png")
+
 	local settings_wrap = self:Add("DPanel")
 	settings_wrap:DockPadding(4, 4, 4, 4)
+
 	local settings_panel = settings_wrap:Add("DScrollPanel")
 	self.settingspnl = settings_panel
 	settings_panel:Dock(FILL)
-	sheet:AddSheet("#spawnmenu.utilities.settings", settings_wrap, "icon16/cog.png")
+	sheet:AddSheet("#outfitter_tab_settings", settings_wrap, "icon16/cog.png")
+
 	local blocklist_panel = self:Add("DPanel")
 	self.blocklistPanel = blocklist_panel
 	sheet:AddSheet("#outfitter_tab_blocklist", blocklist_panel, "icon16/stop.png")
+
 	local info_panel = self:Add("EditablePanel")
 	self.infopanel = info_panel
+
 	info_panel.Think = function()
 		info_panel.Think = function() end
 
-		local p = vgui.CreateFromTable(about_factory, info_panel)
-		self.aboutpnl = p
-
-		info_panel.aboutpnl = p
-		p:Dock(FILL)
+		local about_panel = vgui.CreateFromTable(outfitter.about_factory, info_panel)
+		self.aboutpnl = about_panel
+		info_panel.aboutpnl = about_panel
+		about_panel:Dock(FILL)
 	end
+
 	info_panel:Dock(FILL)
 	sheet:AddSheet("#outfitter_tab_info", info_panel, "icon16/information.png")
 
@@ -499,28 +525,29 @@ function Content:Init()
 	build_settings(settings_panel)
 	build_blocklist(blocklist_panel)
 	self:BuildActions(controls)
-	local div = self:Add("DHorizontalDivider")
-	div:Dock(FILL)
+
+	local divider = self:Add("DHorizontalDivider")
+	divider:Dock(FILL)
 
 	left_scroll:Dock(NODOCK)
 	sheet:Dock(NODOCK)
-	div:SetCookieName(tag)
-	div:SetLeft(left_scroll)
-	div:SetRight(sheet)
-	div:SetDividerWidth(4)
-	div:SetLeftMin(150)
-	div:SetRightMin(0)
-	div:SetLeftWidth(377)
+	divider:SetCookieName("outfitter")
+	divider:SetLeft(left_scroll)
+	divider:SetRight(sheet)
+	divider:SetDividerWidth(4)
+	divider:SetLeftMin(150)
+	divider:SetRightMin(0)
+	divider:SetLeftWidth(377)
 
 	function controls.PerformLayout(panel, w, h)
 		DPanel.PerformLayout(panel, w, h)
 		local height = 0
 
-		for _, v in ipairs(panel:GetChildren()) do
-			local _, top, _, bottom = v:GetDockMargin()
+		for _, child in ipairs(panel:GetChildren()) do
+			local _, top, _, bottom = child:GetDockMargin()
 
-			if v:IsVisible() then
-				height = height + v:GetTall() + top + bottom
+			if child:IsVisible() then
+				height = height + child:GetTall() + top + bottom
 			end
 		end
 
@@ -528,15 +555,16 @@ function Content:Init()
 			panel:SetTall(height)
 		end
 	end
+
 	controls:InvalidateLayout()
 end
 
 -- Names used by addons written against the classic UI.
-GUIBroadcastMyOutfit = UIBroadcastMyOutfit
-GUIClearHistory = UIClearHistory
-GUIAddHistory = UIAddHistory
-GUIGetHistory = UIGetHistory
-GUIDelHistory = UIDelHistory
+outfitter.GUIBroadcastMyOutfit = outfitter.UIBroadcastMyOutfit
+outfitter.GUIClearHistory = outfitter.UIClearHistory
+outfitter.GUIAddHistory = outfitter.UIAddHistory
+outfitter.GUIGetHistory = outfitter.UIGetHistory
+outfitter.GUIDelHistory = outfitter.UIDelHistory
 
 function Content:WantOutfitMDL(workshop_id, model)
 	if self.history_pending then
@@ -546,20 +574,21 @@ function Content:WantOutfitMDL(workshop_id, model)
 	self.history_pending = true
 	self:GetParent():Hide()
 
-	return co(function()
-		local ok, err = xpcall(UIChoseWorkshop, debug.traceback, workshop_id, false, true)
+	return outfitter.co(function()
+		local ok = pcall(outfitter.UIChoseWorkshop, workshop_id, false, true)
 		self.history_pending = false
 
 		if not ok then
-			dbge(err)
+			outfitter.dbge("Model selection failed")
+			outfitter.UIError(outfitter.L("outfitter_err_mdl"))
 
 			return
 		end
 
-		if not UIGetChosenMDL() and UIGetWSID() == tonumber(workshop_id) then
-			GUIOpen(nil, model)
+		if not outfitter.UIGetChosenMDL() and outfitter.UIGetWSID() == tonumber(workshop_id) then
+			outfitter.GUIOpen(nil, model)
 		else
-			GUIOpen()
+			outfitter.GUIOpen()
 		end
 	end)
 end
@@ -567,8 +596,8 @@ end
 local pending_selection
 local selecting = false
 
-function GUIChooseMDL(index)
-	local models = UIGetMDLList()
+function outfitter.GUIChooseMDL(index)
+	local models = outfitter.UIGetMDLList()
 	local model = models and models[index]
 
 	if not model then
@@ -582,33 +611,34 @@ function GUIChooseMDL(index)
 	end
 
 	selecting = true
-	co(function()
+	outfitter.co(function()
 		while pending_selection do
 			local selected = pending_selection
 			pending_selection = nil
-			local ok, err = xpcall(UIChangeModelToID, debug.traceback, selected)
+			local ok = pcall(outfitter.UIChangeModelToID, selected)
 
 			if not ok then
-				dbge(err)
+				outfitter.dbge("Model selection failed")
+				outfitter.UIError(outfitter.L("outfitter_err_mdl"))
 			end
 		end
 
 		selecting = false
-		GUICheckTransmit()
+		outfitter.GUICheckTransmit()
 	end)
 
 	return model
 end
 
-function GUICheckTransmit()
-	local dialog = GUIPanel()
+function outfitter.GUICheckTransmit()
+	local dialog = outfitter.GUIPanel()
 	local content = dialog and dialog.content
 
 	if not content then
 		return
 	end
 
-	local can_send = UIGetChosenMDL() ~= nil and UIGetDownloadInfoX() ~= nil and UIGetMDLList() ~= nil
+	local can_send = outfitter.UIGetChosenMDL() ~= nil and outfitter.UIGetDownloadInfoX() ~= nil and outfitter.UIGetMDLList() ~= nil
 	content.btnSendOutfit:SetEnabled2(can_send)
 	content:RefreshDependencyButton()
 end
@@ -620,8 +650,8 @@ function Content:RefreshDependencyButton()
 		return
 	end
 
-	local workshop_id = UIGetWSID()
-	local visible = tonumber(workshop_id) ~= nil and ShouldMountChildren()
+	local workshop_id = outfitter.UIGetWSID()
+	local visible = tonumber(workshop_id) ~= nil and outfitter.ShouldMountChildren()
 	self.dependency_button_request = (self.dependency_button_request or 0) + 1
 
 	button:SetVisible(visible)
@@ -631,7 +661,7 @@ function Content:RefreshDependencyButton()
 		return
 	end
 
-	if not UIGetChosenMDL() then
+	if not outfitter.UIGetChosenMDL() then
 		button:SetTooltip("#outfitter_depscho")
 
 		return
@@ -640,66 +670,66 @@ function Content:RefreshDependencyButton()
 	button:SetTooltip("#outfitter_depscheck")
 
 	local request = self.dependency_button_request
-	co(function()
-		local graph, err = coResolveWSDependencies(workshop_id)
+	outfitter.co(function()
+		local graph, err = outfitter.coResolveWSDependencies(workshop_id)
 
 		if not self:IsValid() or not button:IsValid() then
 			return
 		end
 
-		if request ~= self.dependency_button_request or workshop_id ~= UIGetWSID() then
+		if request ~= self.dependency_button_request or workshop_id ~= outfitter.UIGetWSID() then
 			return
 		end
 
 		local has_dependencies = graph and graph.count > 0
 		button:SetEnabled(has_dependencies)
-		button:SetTooltip(has_dependencies and "#outfitter_review_deps" or (graph and "#outfitter_deps_none" or L("outfitter_deps_readfail", err)))
+		button:SetTooltip(has_dependencies and "#outfitter_review_deps" or (graph and "#outfitter_deps_none" or outfitter.L("outfitter_deps_readfail", err)))
 	end)
 end
 
 function Content:DoRefresh(requested_model)
-	dbg("doRefresh", requested_model)
+	outfitter.dbg("doRefresh", requested_model)
 	self.mdllist:Clear()
 	self:RefreshBGE()
 	self.mdlhist:Clear()
 
 	self.lbl_chosen:SetText("#outfitter_slctwsaddon")
 
-	local workshop_id = UIGetWSID()
+	local workshop_id = outfitter.UIGetWSID()
 
-	co(function()
+	outfitter.co(function()
 		if workshop_id then
 			self.lbl_chosen:SetText("#outfitter_loadinginfo")
-			local info = co_steamworks_FileInfo(workshop_id)
+			local info = outfitter.co_steamworks_FileInfo(workshop_id)
 
 			if not IsValid(self) or not IsValid(self.lbl_chosen) then
 				return
 			end
 
-			if workshop_id ~= UIGetWSID() then
+			if workshop_id ~= outfitter.UIGetWSID() then
 				return
 			end
 
 			if not info or not info.title then
 				self.lbl_chosen:SetText("-")
 			else
-				local str = string.format("%s (%s)", info.title, string.NiceSize(info.size or 0))
-				self.lbl_chosen:SetText(str)
+				local caption = string.format("%s (%s)", info.title, outfitter.NiceSize(info.size or 0))
+				self.lbl_chosen:SetText(caption)
 			end
-		elseif UIGetDownloadInfo() then
-			self.lbl_chosen:SetText(UIGetDownloadInfo())
+		elseif outfitter.UIGetDownloadInfo() then
+			self.lbl_chosen:SetText(outfitter.UIGetDownloadInfo())
 		end
 	end)
 
-	local model_list = UIGetMDLList()
+	local model_list = outfitter.UIGetMDLList()
 
-	GUICheckTransmit()
+	outfitter.GUICheckTransmit()
 
 	local chosen
-	local current = UIGetChosenMDL()
+	local current = outfitter.UIGetChosenMDL()
 
 	for index, entry in ipairs(model_list or {}) do
-		local row = GUIModelLine(self.mdllist:AddLine(MDLToUI(entry.Name)), entry)
+		local row = outfitter.GUIModelLine(self.mdllist:AddLine(outfitter.MDLToUI(entry.Name)), entry)
 
 		if entry.Name == requested_model then
 			chosen = row
@@ -710,9 +740,9 @@ function Content:DoRefresh(requested_model)
 		end
 	end
 
-	GUIAddRejectedLines(self.mdllist)
+	outfitter.GUIAddRejectedLines(self.mdllist)
 
-	for index, item in ipairs(UIGetHistory()) do
+	for index, item in ipairs(outfitter.UIGetHistory()) do
 		self:AddHistoryItem(index, item)
 	end
 
@@ -726,18 +756,18 @@ end
 function Content:AddHistoryItem(index, item)
 	local history_id, model, title = unpack(item)
 	local icon = self.mdlhist:Add("DOWorkshopIcon")
-	icon:SetAddon({ wsid = history_id, title = MDLToUI(model) })
+	icon:SetAddon({ wsid = history_id, title = outfitter.MDLToUI(model) })
 	icon:SetTooltip(title .. "\n" .. model)
 
 	icon.OnMousePressed = function(_, button)
 		if button == MOUSE_RIGHT then
 			local menu = DermaMenu()
-			menu:AddOption("#open_workshop", function()
+			menu:AddOption("#outfitter_openws", function()
 				gui.OpenURL("https://steamcommunity.com/workshop/filedetails/?id=" .. history_id)
 			end):SetIcon("icon16/world.png")
-			menu:AddOption("#gameui_delete", function()
-				if UIGetHistory()[index] == item then
-					UIDelHistory(index)
+			menu:AddOption("#outfitter_delete", function()
+				if outfitter.UIGetHistory()[index] == item then
+					outfitter.UIDelHistory(index)
 				end
 			end):SetIcon("icon16/bin.png")
 			menu:Open()
@@ -752,12 +782,12 @@ local content_factory = vgui.RegisterTable(Content, "EditablePanel")
 local Window = {}
 
 function Window:Init()
-	local pnl = vgui.CreateFromTable(content_factory, self)
-	self.content = pnl
-	pnl:Dock(FILL)
+	local content = vgui.CreateFromTable(content_factory, self)
+	self.content = content
+	content:Dock(FILL)
 
-	local t = os.date("*t")
-	self.m_bPaintHat = t.month == 12 and t.day <= 25
+	local date = os.date("*t")
+	self.m_bPaintHat = date.month == 12 and date.day <= 25
 
 	self:SetCookieName("ofp")
 	self:SetTitle("#outfitter_maintitle")
@@ -767,9 +797,9 @@ function Window:Init()
 	self:SetDeleteOnClose(false)
 	self.btnMinim:SetEnabled(true)
 	self.btnMaxim:SetEnabled(true)
-	local had_max = self:GetCookie("pmax", "") == "1"
+	local was_maximized = self:GetCookie("pmax", "") == "1"
 
-	if had_max then
+	if was_maximized then
 		self:SetSize(740, 490)
 	else
 		self:SetSize(377, 490)
@@ -778,23 +808,24 @@ function Window:Init()
 	self.btnMaxim.DoClick = function()
 		self:SetSize(740, 490)
 		self:SetCookie("pmax", "1")
-		had_max = true
+		was_maximized = true
 		self:CenterVertical()
 	end
 
 	self:CenterVertical()
 
-	if not had_max then
-		self.btnMaxim.PaintOver = function(b, w, h)
-			if had_max then
+	if not was_maximized then
+		self.btnMaxim.PaintOver = function(button, w, h)
+			if was_maximized then
 				return
 			end
-			b:NoClipping(false)
+
+			button:NoClipping(false)
 			surface.SetDrawColor(255, 66, 22, 255 * 0.5 + 255 * 0.3 * math.sin(RealTime() * 4))
 
 			surface.DrawOutlinedRect(-1, -1, w + 1, h + 1)
 			surface.DrawOutlinedRect(0, 0, w, h)
-			b:NoClipping(true)
+			button:NoClipping(true)
 		end
 	end
 
@@ -803,6 +834,7 @@ function Window:Init()
 		self:SetSize(377, 490)
 		self:CenterVertical()
 	end
+
 	self:SetDraggable(true)
 	self:SetSizable(true)
 
@@ -812,14 +844,15 @@ function Window:Init()
 		self:SetIcon("icon16/user.png")
 
 		local check = self:Add("DCheckBoxLabel")
-		check:SetConVar(tag .. "_enabled")
-		check:SetText("#gameui_enabled")
+		check:SetConVar("outfitter_enabled")
+		check:SetText("#outfitter_on")
 		check:SizeToContents()
 		check:SetTooltip("#outfitter_on_tip")
 		self.btnCheck = check
 	end
 
 	local on_mouse_released = self.OnMouseReleased
+
 	self.OnMouseReleased = function(...)
 		self.OnMouseReleasedHook(...)
 
@@ -827,6 +860,7 @@ function Window:Init()
 	end
 
 	local frame_think = self.Think
+
 	self.Think = function(...)
 		frame_think(...)
 
@@ -836,7 +870,7 @@ function Window:Init()
 			self.hadhover = true
 		end
 
-		local focused = not GetConVar(tag .. "_gui_focusdim"):GetBool() or (hovered or not self.hadhover) or self.Dragging or self.Sizing
+		local focused = not GetConVar("outfitter_gui_focusdim"):GetBool() or (hovered or not self.hadhover) or self.Dragging or self.Sizing
 
 		if focused ~= self.hierfocused then
 			self.hierfocused = focused
@@ -862,7 +896,7 @@ function Window:Init()
 	end
 end
 
-function Window:OnMouseReleasedHook(mc)
+function Window:OnMouseReleasedHook(button)
 	local x, y = self:CursorPos()
 
 	if x < 0 or x > 20 then
@@ -873,22 +907,22 @@ function Window:OnMouseReleasedHook(mc)
 		return
 	end
 
-	if mc == MOUSE_LEFT then
-		GUIAbout()
+	if button == MOUSE_LEFT then
+		outfitter.GUIAbout()
 
 		return
 	end
 
 	local menu = DermaMenu()
 
-	if UIGetChosenMDL() and UIGetMDLList() then
-		menu:AddOption("#gameui_submit", function()
-			UIBroadcastMyOutfit()
+	if outfitter.UIGetChosenMDL() and outfitter.UIGetMDLList() then
+		menu:AddOption("#outfitter_submit", function()
+			outfitter.UIBroadcastMyOutfit()
 		end):SetImage("icon16/transmit.png")
 	end
 
 	menu:AddOption("#outfitter_bout", function()
-		GUIAbout()
+		outfitter.GUIAbout()
 	end):SetImage("icon16/information.png")
 	menu:AddOption("#outfitter_close", function()
 		self:Hide()
@@ -901,20 +935,20 @@ function Window:PerformLayout(w, h)
 	self.btnMinim:SetEnabled(w > (self:GetMinWidth() + 5) or h > (5 + self:GetMinHeight()))
 
 	local check = self.btnCheck
-	local cw, ch = 0, 0
+	local check_width, check_height = 0, 0
 
 	if check then
-		cw, ch = check:GetSize()
+		check_width, check_height = check:GetSize()
 	end
 
-	local b = self.btnMinim or self.btnMaxim
+	local button = self.btnMinim or self.btnMaxim
 
-	if b and b:IsValid() then
-		local bh = b:GetTall()
-		local bx, by = b:GetPos()
+	if button and button:IsValid() then
+		local button_height = button:GetTall()
+		local button_x, button_y = button:GetPos()
 
 		if check then
-			check:SetPos(bx - cw - 4, by + bh * 0.5 - ch * 0.5 + 1)
+			check:SetPos(button_x - check_width - 4, button_y + button_height * 0.5 - check_height * 0.5 + 1)
 			check:SetVisible(w > 256)
 		end
 	end
@@ -927,8 +961,8 @@ function Window:Hide()
 end
 
 function Window:OnClose()
-	self.want_thirdperson = InThirdperson()
-	ToggleThirdperson(false)
+	self.want_thirdperson = outfitter.InThirdperson()
+	outfitter.ToggleThirdperson(false)
 end
 
 function Window:Show(_, requested_model)
@@ -939,7 +973,7 @@ function Window:Show(_, requested_model)
 	self:DoRefresh(requested_model)
 
 	if self.want_thirdperson then
-		ToggleThirdperson(true)
+		outfitter.ToggleThirdperson(true)
 	end
 end
 
@@ -953,20 +987,20 @@ end
 
 local factory = vgui.RegisterTable(Window, "DFrame")
 
-local prev = rawget(_M, "m_vGUIDlg")
+local previous_dialog = outfitter.m_vGUIDlg
 
-if IsValid(prev) then
-	prev:Remove()
+if IsValid(previous_dialog) then
+	previous_dialog:Remove()
 end
 
-m_vGUIDlg = NULL
+outfitter.m_vGUIDlg = NULL
 
-function GUIPanel()
-	return IsValid(m_vGUIDlg) and m_vGUIDlg
+function outfitter.GUIPanel()
+	return IsValid(outfitter.m_vGUIDlg) and outfitter.m_vGUIDlg
 end
 
-function GUIRefresh()
-	local dialog = GUIPanel()
+function outfitter.GUIRefresh()
+	local dialog = outfitter.GUIPanel()
 
 	if dialog then
 		dialog:DoRefresh()
@@ -975,16 +1009,16 @@ end
 
 local alerted
 
-function GUIOpen(_, requested_model)
-	if not IsValid(m_vGUIDlg) then
-		m_vGUIDlg = vgui.CreateFromTable(factory, nil, tag .. "_GUI")
+function outfitter.GUIOpen(_, requested_model)
+	if not IsValid(outfitter.m_vGUIDlg) then
+		outfitter.m_vGUIDlg = vgui.CreateFromTable(factory, nil, "outfitter_GUI")
 	end
 
-	m_vGUIDlg:Show(nil, requested_model)
+	outfitter.m_vGUIDlg:Show(nil, requested_model)
 
-	-- show an outfit worn without going through the UI (autowear, api.apply, Lua refresh)
-	if not UIGetMDLList() then
-		co(coUIAdoptCurrentOutfit)
+	-- Restore the selection after autowear, API changes or a Lua refresh.
+	if not outfitter.UIGetMDLList() then
+		outfitter.co(outfitter.coUIAdoptCurrentOutfit)
 	end
 
 	if Derma_Message and not alerted and game.SinglePlayer() then
@@ -992,19 +1026,19 @@ function GUIOpen(_, requested_model)
 		Derma_Message("#outfitter_dermaalertmsg", "#outfitter_warning")
 	end
 
-	return m_vGUIDlg
+	return outfitter.m_vGUIDlg
 end
 
-hook.Add("OutfitterUIState", tag .. "_gui", function()
-	GUIRefresh()
+hook.Add("OutfitterUIState", "outfitter_gui", function()
+	outfitter.GUIRefresh()
 end)
 
-hook.Add("OutfitApply", tag .. "_gui", function(client)
+hook.Add("OutfitApply", "outfitter_gui", function(client)
 	if client ~= LocalPlayer() then
 		return
 	end
 
-	local dialog = GUIPanel()
+	local dialog = outfitter.GUIPanel()
 
 	if dialog and dialog:IsVisible() then
 		dialog.content:RefreshBGE()

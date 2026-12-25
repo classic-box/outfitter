@@ -17,11 +17,12 @@ function Browser:Init()
 	self:SetVisible(false)
 	self:SetSize(ScrW() * 0.9, ScrH() * 0.8)
 	self:Center()
-	self:SetTitle("Steam Workshop")
+	self:SetTitle("#outfitter_workshop")
 	self:SetDeleteOnClose(false)
 	self:SetSizable(true)
 	self.btnMinim:SetDisabled(false)
 	self.btnMaxim:SetDisabled(false)
+
 	self.btnMinim.DoClick = function()
 		self:Hide()
 	end
@@ -44,6 +45,7 @@ function Browser:Init()
 	toolbar_button(top, LEFT, "arrow_left", function()
 		browser:GoBack()
 	end)
+
 	toolbar_button(top, LEFT, "arrow_right", function()
 		browser:GoForward()
 	end)
@@ -59,6 +61,7 @@ function Browser:Init()
 	local entry = top:Add("DTextEntry")
 	self.entry = entry
 	entry:Dock(FILL)
+
 	entry.OnEnter = function()
 		self:OpenURL(entry:GetText())
 		browser:RequestFocus()
@@ -67,8 +70,9 @@ function Browser:Init()
 	local status = self:Add("DLabel")
 	status:SetText("")
 	status:Dock(BOTTOM)
+
 	browser.OnChangeTitle = function(_, title)
-		self:SetTitle(title or "Steam Workshop")
+		self:SetTitle(title or "#outfitter_workshop")
 	end
 
 	browser.OnChangeTargetURL = function(_, url)
@@ -101,6 +105,7 @@ function Browser:OpenURL(url)
 	if not string.match(url, "^https?://") then
 		return
 	end
+
 	self.browser:StopLoading()
 	self.browser:OpenURL(url)
 	self.entry:SetText(url)

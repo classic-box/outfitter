@@ -1,6 +1,3 @@
-local tag = "outfitter"
-module(tag, package.seeall)
-
 local RADIO_FONT = "BudgetLabel"
 
 local CHECKED_COLOR = Color(111, 255, 111, 255)
@@ -8,7 +5,7 @@ local CHECKED_COLOR = Color(111, 255, 111, 255)
 local OPTION_COLOR = Color(55, 55, 55, 255)
 local SELECTED_COLOR = Color(70, 100, 70, 255)
 
-local function text_height(s, width)
+local function text_height(text, width)
 	surface.SetFont(RADIO_FONT)
 	local _, font_height = surface.GetTextSize("Ay")
 
@@ -23,11 +20,11 @@ local function text_height(s, width)
 	local lines = 0
 	local space_width = surface.GetTextSize(" ")
 
-	for _, para in ipairs(string.Explode("\n", s or "")) do
+	for _, paragraph in ipairs(string.Explode("\n", text or "")) do
 		local line_width, count = 0, 1
 		local first = true
 
-		for _, word in ipairs(string.Explode(" ", para)) do
+		for _, word in ipairs(string.Explode(" ", paragraph)) do
 			local word_width = surface.GetTextSize(word)
 
 			if not first and line_width + word_width + space_width > width then
@@ -59,8 +56,8 @@ function RadioOption:Init()
 	self.lbl:SetWrap(true)
 end
 
-function RadioOption:SetDescription(s)
-	self.d = s or ""
+function RadioOption:SetDescription(text)
+	self.d = text or ""
 	self.lbl:SetText(self.d)
 	self:SetTooltip(self.d)
 end
@@ -69,10 +66,11 @@ function RadioOption:SetChecked(checked)
 	self.checked = checked
 end
 
-function RadioOption:OnMousePressed(mc)
-	if mc ~= MOUSE_LEFT then
+function RadioOption:OnMousePressed(button)
+	if button ~= MOUSE_LEFT then
 		return
 	end
+
 	surface.PlaySound("ui/buttonclick.wav")
 	self:GetParent():SetChecked(self.n)
 end
@@ -98,9 +96,9 @@ function RadioGroup:Init()
 	self.radios = self.radios or {}
 end
 
-function RadioGroup:OnSelected(n, pnl) end
+function RadioGroup:OnSelected(_, _) end
 
-function RadioGroup:SetText(t)
+function RadioGroup:SetText(text)
 	if not self.header then
 		self.header = vgui.Create("DLabel", self, "group header")
 		self.header:Dock(TOP)
@@ -109,57 +107,60 @@ function RadioGroup:SetText(t)
 		self.header:SetWrap(true)
 		self.header:SetAutoStretchVertical(true)
 	end
-	self.header:SetText(t)
+
+	self.header:SetText(text)
 	self:InvalidateLayout()
 end
 
 function RadioGroup:AddOption(description)
-	local n = #self.radios + 1
+	local index = #self.radios + 1
 
-	local pnl = vgui.CreateFromTable(radio_factory, self, "radiolist")
-	pnl.n = n
-	pnl:SetDescription(description == "" and L("outfitter_bg_none") or description)
-	pnl:Dock(TOP)
-	pnl:DockMargin(2, 1, 2, 1)
+	local option = vgui.CreateFromTable(radio_factory, self, "radiolist")
+	option.n = index
+	option:SetDescription(description == "" and outfitter.L("outfitter_bg_none") or description)
+	option:Dock(TOP)
+	option:DockMargin(2, 1, 2, 1)
 
-	self.radios[n] = pnl
+	self.radios[index] = option
 
-	return n, pnl
+	return index, option
 end
 
--- silent: only show n as checked (initial state), don't fire OnSelected
-function RadioGroup:SetChecked(n, silent)
-	for k, v in ipairs(self.radios) do
-		v:SetChecked(k == n)
+-- Synchronizing with the player must not submit a new choice.
+function RadioGroup:SetChecked(selected_index, silent)
+	for index, option in ipairs(self.radios) do
+		option:SetChecked(index == selected_index)
 	end
 
 	if silent then
 		return
 	end
-	self:OnSelected(n)
+
+	self:OnSelected(selected_index)
 end
 
-function RadioGroup:PerformLayout(w, h)
-	local t = 0
+function RadioGroup:PerformLayout(w, _)
+	local height = 0
 
 	if IsValid(self.header) then
 		self.header:SetWide(w)
-		t = t + self.header:GetTall() + 6
+		height = height + self.header:GetTall() + 6
 	end
 
-	for k, v in ipairs(self.radios) do
-		v:SetTall(math.max(20, text_height(v.d, w) + 4))
-		t = t + v:GetTall() + 2
+	for _, option in ipairs(self.radios) do
+		option:SetTall(math.max(20, text_height(option.d, w) + 4))
+		height = height + option:GetTall() + 2
 	end
-	self:SetTall(t)
+
+	self:SetTall(height)
 end
 
 vgui.Register("OFRadioButton", RadioGroup, "EditablePanel")
 
-local pretty_name = function(name)
+local function pretty_name(name)
 	name = name and string.gsub(name, "%.smd$", "") or ""
-	name = string.gsub(name, "([a-z0-9])([A-Z])([a-z])", function(q, a, b)
-		return q .. " " .. string.lower(a) .. b
+	name = string.gsub(name, "([a-z0-9])([A-Z])([a-z])", function(previous, upper, lower)
+		return previous .. " " .. string.lower(upper) .. lower
 	end)
 
 	name = string.gsub(name, "[_%.%-]", " ")
@@ -206,19 +207,19 @@ function Bodygroups:Refresh()
 end
 
 function Bodygroups:UpdateBG()
-	local t = {}
+	local settings = {}
 
-	for _, v in ipairs(self.parts) do
-		if v.n then
-			t[#t + 1] = string.format("%s=%s", v.name, v.n)
+	for _, part in ipairs(self.parts) do
+		if part.n then
+			settings[#settings + 1] = string.format("%s=%s", part.name, part.n)
 		end
 	end
 
-	RunConsoleCommand("outfitter_bodygroups_set", table.concat(t, ","))
+	RunConsoleCommand("outfitter_bodygroups_set", table.concat(settings, ","))
 end
 
-function Bodygroups:OnSelected(part, n)
-	part.n = n
+function Bodygroups:OnSelected(part, value)
+	part.n = value
 	self:UpdateBG()
 end
 
@@ -227,8 +228,8 @@ function Bodygroups:CreatePanels()
 	self.skin_options = skins
 	self.group_options = {}
 
-	skins.OnSelected = function(_, n)
-		local skin_id = n - 1
+	skins.OnSelected = function(_, index)
+		local skin_id = index - 1
 		RunConsoleCommand("outfitter_skin_set", tostring(skin_id))
 		LocalPlayer().outfitter_skin = skin_id
 	end
@@ -241,8 +242,9 @@ function Bodygroups:CreatePanels()
 		local name = skin_data[1] and skin_data[1][1]
 
 		if not name or name == "" or string.lower(name) == "skin" then
-			name = L("outfitter_skin_n", id)
+			name = outfitter.L("outfitter_skin_n", id)
 		end
+
 		skins:AddOption(name)
 	end
 
@@ -254,8 +256,9 @@ function Bodygroups:CreatePanels()
 		if #part.models >= 2 then
 			local options = self:Add("OFRadioButton")
 			self.group_options[index] = options
-			options.OnSelected = function(_, n)
-				self:OnSelected(part, n - 1)
+
+			options.OnSelected = function(_, option_index)
+				self:OnSelected(part, option_index - 1)
 			end
 
 			options:SetText(pretty_name(part.name))
@@ -337,4 +340,4 @@ function Bodygroups:PerformLayout()
 	self:SizeToChildren(false, true)
 end
 
-bodygroups_factor = vgui.RegisterTable(Bodygroups, "EditablePanel")
+outfitter.bodygroups_factor = vgui.RegisterTable(Bodygroups, "EditablePanel")

@@ -1,30 +1,24 @@
-local tag = "outfitter"
-local net_tag = "OF"
-local skin_channel = "OFSkin"
-
-module(tag, package.seeall)
-
 local Player = FindMetaTable("Player")
 
-util.AddNetworkString(tag)
-util.AddNetworkString(net_tag)
-util.AddNetworkString(skin_channel)
+util.AddNetworkString("OFSkin")
+util.AddNetworkString("outfitter_rate_limit")
 
-function RateLimitMessage(client, rem)
-	local msg = "[Outfitter] you need to wait before sending a new outfit (" .. math.ceil(rem) .. " s remaining)"
-	client:ChatPrint(msg)
+function outfitter.RateLimitMessage(client, remaining)
+	net.Start("outfitter_rate_limit")
+	net.WriteUInt(math.ceil(remaining), 8)
+	net.Send(client)
 end
 
-local ent
+local precache_entity
 
-function PrecacheModel(model)
+function outfitter.PrecacheModel(model)
 	local loaded = util.IsModelLoaded(model)
 
 	if loaded then
 		return
 	end
 
-	dbg("ADDING TO LIST", string.format("%q", model))
+	outfitter.dbg("ADDING TO LIST", string.format("%q", model))
 
 	if StringTable then
 		StringTable("modelprecache"):AddString(true, model)
@@ -32,19 +26,19 @@ function PrecacheModel(model)
 		return
 	end
 
-	if not ent or not ent:IsValid() then
-		ent = ents.Create("base_entity")
+	if not precache_entity or not precache_entity:IsValid() then
+		precache_entity = ents.Create("base_entity")
 
-		if not ent or not ent:IsValid() then
+		if not precache_entity or not precache_entity:IsValid() then
 			return
 		end
 
-		ent:SetNoDraw(true)
-		ent:Spawn()
-		ent:SetNoDraw(true)
+		precache_entity:SetNoDraw(true)
+		precache_entity:Spawn()
+		precache_entity:SetNoDraw(true)
 	end
 
-	ent:SetModel(model)
+	precache_entity:SetModel(model)
 end
 
 function Player.OutfitSuppress(client, suppress, token)
@@ -54,62 +48,63 @@ function Player.OutfitSuppress(client, suppress, token)
 		return false, "OutfitSuppress: token must be a string"
 	end
 
-	local set = client.outfitter_suppress_set or {}
-	local order = client.outfitter_suppress_order or {}
-	client.outfitter_suppress_set = set
-	client.outfitter_suppress_order = order
+	local active_tokens = client.outfitter_suppress_set or {}
+	local token_order = client.outfitter_suppress_order or {}
+	client.outfitter_suppress_set = active_tokens
+	client.outfitter_suppress_order = token_order
 
 	if suppress then
-		if set[token] then
+		if active_tokens[token] then
 			return false
 		end
 
-		if not next(order) then
-			client.outfitter_suppress_saved = client:GetNetData(net_tag)
-			SHNetworkOutfit(client)
+		if not next(token_order) then
+			client.outfitter_suppress_saved = client:GetNetData("OF")
+			outfitter.SHNetworkOutfit(client)
 		end
 
-		set[token] = true
-		order[#order + 1] = token
-		client:SetNW2String(SuppressNWVar, token, true)
+		active_tokens[token] = true
+		token_order[#token_order + 1] = token
+		client:SetNW2String("outfitter_suppress", token, true)
 
 		return true
 	end
 
-	if not set[token] then
+	if not active_tokens[token] then
 		return false
 	end
 
-	set[token] = nil
+	active_tokens[token] = nil
 
-	for i, tk in ipairs(order) do
-		if tk == token then
-			table.remove(order, i)
+	for i, active_token in ipairs(token_order) do
+		if active_token == token then
+			table.remove(token_order, i)
 			break
 		end
 	end
 
-	if not next(order) then
+	if not next(token_order) then
 		local saved = client.outfitter_suppress_saved
 		client.outfitter_suppress_saved = nil
 
 		if saved then
-			local model, source, manifest = DecodeOutfitterPayload(saved)
+			local model, source, manifest = outfitter.DecodeOutfitterPayload(saved)
 			client:OutfitSetInfo(model, source, client.outfitter_skin, nil, manifest)
-			client:SetNetData(net_tag, saved)
+			client:SetNetData("OF", saved)
 		else
-			SHNetworkOutfit(client)
+			outfitter.SHNetworkOutfit(client)
 		end
-		client:SetNW2String(SuppressNWVar, "", true)
+
+		client:SetNW2String("outfitter_suppress", "", true)
 	else
-		client:SetNW2String(SuppressNWVar, order[1], true)
+		client:SetNW2String("outfitter_suppress", token_order[1], true)
 	end
 
 	return true
 end
 
-function NetData(client, key, value)
-	if key ~= net_tag then
+function outfitter.NetData(client, key, value)
+	if key ~= "OF" then
 		return
 	end
 
@@ -120,7 +115,7 @@ function NetData(client, key, value)
 	local model, source, manifest
 
 	if value ~= nil then
-		model, source, manifest = DecodeOutfitterPayload(value)
+		model, source, manifest = outfitter.DecodeOutfitterPayload(value)
 
 		if not model then
 			return false
@@ -132,14 +127,15 @@ function NetData(client, key, value)
 	end
 
 	if model then
-		local limited, remaining = client:NetDataShouldLimit(net_tag, util.IsModelLoaded(model) and 3 or 14)
+		local limited, remaining = client:NetDataShouldLimit("OF", util.IsModelLoaded(model) and 3 or 14)
 
 		if limited then
-			RateLimitMessage(client, math.abs(remaining))
+			outfitter.RateLimitMessage(client, math.abs(remaining))
 
 			return false
 		end
-		PrecacheModel(model)
+
+		outfitter.PrecacheModel(model)
 	end
 
 	-- Do not mutate the accepted outfit when a payload fails validation or rate limiting.
@@ -153,7 +149,7 @@ function NetData(client, key, value)
 	return true
 end
 
-net.Receive(skin_channel, function(_, client)
+net.Receive("OFSkin", function(_, client)
 	local skin = net.ReadUInt(10)
 	local model = client:OutfitInfo()
 
@@ -168,6 +164,7 @@ net.Receive(skin_channel, function(_, client)
 	end
 end)
 
+--[=[
 util.AddNetworkString("OFDebug")
 
 -- Debug: admin copies their own outfit (incl. skin + bodygroups) onto a bot.
@@ -190,7 +187,7 @@ net.Receive("OFDebug", function(len, client)
 	local manifest
 
 	if encoded_manifest ~= "" then
-		manifest = NormalizeDependencyManifest(util.JSONToTable(encoded_manifest))
+		manifest = outfitter.NormalizeDependencyManifest(util.JSONToTable(encoded_manifest))
 
 		if not manifest then
 			return
@@ -201,7 +198,7 @@ net.Receive("OFDebug", function(len, client)
 		model = nil
 	end
 
-	if not SHNetworkOutfit(bot, model, download_info, manifest) then
+	if not outfitter.SHNetworkOutfit(bot, model, download_info, manifest) then
 		return
 	end
 
@@ -221,31 +218,24 @@ net.Receive("OFDebug", function(len, client)
 		end
 	end
 end)
-
-if not game.IsDedicated() and not game.SinglePlayer() then
-	hook.Add("OnEntityCreated", tag, function(e)
-		if e:IsPlayer() and e:IsListenServerHost() then
-			e:SetNWBool("IsListenServerHost", true)
-		end
-	end)
-end
-
-CreateConVar("_outfitter_version", "0.13.20260801", FCVAR_NOTIFY)
+]=]
 
 CreateConVar("outfitter_workshop_enabled", "0", FCVAR_ARCHIVE, "Make clients download and mount workshop addon 3847537889")
 
 local function apply_outfitter_workshop()
 	if GetConVar("outfitter_workshop_enabled"):GetBool() then
 		resource.AddWorkshop("3847537889")
-		dbgn(1, "outfitter_workshop_enabled=1, requiring workshop addon 3847537889 for clients")
+		outfitter.dbgn(1, "outfitter_workshop_enabled=1, requiring workshop addon 3847537889 for clients")
 	else
 		resource.AddSingleFile("materials/icon64/outfitter.png")
 	end
 end
+
 cvars.AddChangeCallback("outfitter_workshop_enabled", apply_outfitter_workshop)
 apply_outfitter_workshop()
 
-function TestOutfitsOnBots()
+--[=[
+function outfitter.TestOutfitsOnBots()
 	local t = {
 		{ "models/alvaroports/vrchat/spectrelightpm.mdl", 3731746852, { version = 1, dependencies = { "3486238431" } } },
 		{ "models/pdthcloaker/pdthcloaker.mdl", "https://g3cf.metastruct.net/playermodel_test_1.gma" },
@@ -264,8 +254,8 @@ function TestOutfitsOnBots()
 
 	for k, v in next, player.GetBots() do
 		local of = t[(k - 1) % #t + 1]
-		PrecacheModel(of[1])
-		SHNetworkOutfit(v, unpack(of))
+		outfitter.PrecacheModel(of[1])
+		outfitter.SHNetworkOutfit(v, unpack(of))
 	end
 end
 
@@ -287,7 +277,8 @@ concommand.Add("outfitter_testmode", function(client)
 				return
 			end
 			bot:GodEnable()
-			TestOutfitsOnBots()
+			outfitter.TestOutfitsOnBots()
 		end)
 	end)
 end, nil, "(Admin) Spawn bots with test outfits")
+]=]

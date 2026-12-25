@@ -1,12 +1,10 @@
-module("outfitter", package.seeall)
+local outfitter_disable_decompress_helper = CreateClientConVar("outfitter_disable_decompress_helper", "1", true, false, outfitter.L("outfitter_help_decompress"))
 
-local outfitter_disable_decompress_helper =
-	CreateClientConVar("outfitter_disable_decompress_helper", "1", true, false, "Disable external decompression helper")
 if not outfitter_disable_decompress_helper:GetBool() then
 	file.Write("decomp_in_steamworks.dat", "INIT")
 end
 
-function HasDecompressHelper()
+function outfitter.HasDecompressHelper()
 	if outfitter_disable_decompress_helper:GetBool() then
 		return false
 	end
@@ -14,17 +12,17 @@ function HasDecompressHelper()
 	return os.time() - (file.Time("of_dchelper.dat", "DATA") or 0) < 120
 end
 
-function _coDecompressExt(path)
-	if not HasDecompressHelper() then
+function outfitter._coDecompressExt(path)
+	if not outfitter.HasDecompressHelper() then
 		return nil, "no helper"
 	end
 
 	if not path then
 		return nil, "invalid parameter"
 	end
-	dbgn(2, "coDecompressExt", path)
+	outfitter.dbgn(2, "coDecompressExt", path)
 
-	local done, wait = co.newcb()
+	local done, wait = outfitter.co.newcb()
 	http.Post("http://localhost:27099/decompress", { file = path }, function(_, _, _, code)
 		done(code == 200)
 	end, function()
@@ -36,10 +34,10 @@ function _coDecompressExt(path)
 	end
 
 	local result_path = path .. ".decompressed"
-	local ex = file.Exists(result_path, "GAME")
+	local exists = file.Exists(result_path, "GAME")
 
-	if not ex then
-		dbge("coDecompress", "File not found", path, "->", result_path)
+	if not exists then
+		outfitter.dbge("coDecompress", "File not found", path, "->", result_path)
 
 		return nil, "missing decompress"
 	end
@@ -47,26 +45,26 @@ function _coDecompressExt(path)
 	return result_path
 end
 
-function coDecompress(path)
+function outfitter.coDecompress(path)
 	if not path then
 		return nil, "invalid parameter"
 	end
 
-	if IsUGCFilePath(path) then
+	if outfitter.IsUGCFilePath(path) then
 		return nil, "new workshop file"
 	end
 
-	dbgn(2, "coDecompress", path)
+	outfitter.dbgn(2, "coDecompress", path)
 
-	local size, err = LZMASize(path)
+	local size, err = outfitter.LZMASize(path)
 
 	if not size then
-		dbge("coDecompress", "LZMA header", path, err)
+		outfitter.dbge("coDecompress", "LZMA header", path, err)
 
 		return nil, err == "lzma-nosize" and err or "decompress"
 	end
 
-	local external = _coDecompressExt(path)
+	local external = outfitter._coDecompressExt(path)
 
 	if external and file.Size(external, "GAME") == size then
 		return external
@@ -84,7 +82,8 @@ function coDecompress(path)
 		file.CreateDir(string.GetPathFromFilename(safe_path))
 
 		-- Both the packed and the unpacked addon have to fit in Lua memory at once
-		dbgn(2, "coDecompress", "finished collecting 1", coMinimizeGarbage())
+		outfitter.coMinimizeGarbage()
+		outfitter.dbgn(2, "coDecompress", "finished collecting 1")
 
 		do
 			local data = file.Read(path, "GAME")
@@ -93,7 +92,7 @@ function coDecompress(path)
 				return nil, "read"
 			end
 
-			co.sleep(0.3)
+			outfitter.co.sleep(0.3)
 			local unpacked = util.Decompress(data, size)
 
 			if not unpacked or #unpacked ~= size then
@@ -103,15 +102,16 @@ function coDecompress(path)
 			file.Write(safe_path, unpacked)
 		end
 
-		co.sleep(0.3)
+		outfitter.co.sleep(0.3)
 
-		dbgn(2, "coDecompress", "finished collecting 2", coMinimizeGarbage())
+		outfitter.coMinimizeGarbage()
+		outfitter.dbgn(2, "coDecompress", "finished collecting 2")
 
 		if file.Size(safe_path, "DATA") ~= size then
 			return nil, "decompress"
 		end
 
-		co.sleep(0.2)
+		outfitter.co.sleep(0.2)
 	end
 
 	return "data/" .. safe_path
@@ -119,36 +119,36 @@ end
 
 local COMPRESSED_DIR = "outfitter_compressed"
 
--- Makes a compressed copy of a .gma, which coFetchGMA unpacks after downloading.
--- path is relative to garrysmod/, name is what to call the copy.
--- The copy is also named .gma: file.Write doesn't allow .lzma, and Outfitter looks at the contents anyway.
+-- file.Write rejects .lzma files. Keep the .gma suffix and detect compression from the header.
 ---@return string|nil path relative to garrysmod/, or nil and an error code
 ---@return number|string original size or error code
 ---@return number|nil compressed size
-function coCompressGMA(path, name)
-	local f = file.Open(path, "rb", "GAME")
+function outfitter.coCompressGMA(path, name)
+	local handle = file.Open(path, "rb", "GAME")
 
-	if not f then
+	if not handle then
 		return nil, "file"
 	end
 
-	local size, ident = f:Size(), f:Read(4)
-	f:Close()
+	local size, signature = handle:Size(), handle:Read(4)
+	handle:Close()
 
-	if ident ~= "GMAD" then
-		return nil, LZMASize(path) and "compressed" or "notgma"
+	if signature ~= "GMAD" then
+		return nil, outfitter.LZMASize(path) and "compressed" or "notgma"
 	end
 
-	local out_path = COMPRESSED_DIR .. "/" .. name .. ".gma"
+	local output_path = COMPRESSED_DIR .. "/" .. name .. ".gma"
 
-	if string.lower("data/" .. out_path) == string.lower(path) then
+	if string.lower("data/" .. output_path) == string.lower(path) then
 		return nil, "filewrite"
 	end
 
-	-- Same as in coDecompress: make room for both copies
-	dbgn(2, "coCompressGMA", "finished collecting 1", coMinimizeGarbage())
+	-- Leave room for both the original and the compressed copy.
+	outfitter.coMinimizeGarbage()
+	outfitter.dbgn(2, "coCompressGMA", "finished collecting 1")
 
 	local compressed_size
+
 	do
 		local data = file.Read(path, "GAME")
 
@@ -156,7 +156,7 @@ function coCompressGMA(path, name)
 			return nil, "file"
 		end
 
-		co.sleep(0.3)
+		outfitter.co.sleep(0.3)
 		local compressed = util.Compress(data)
 
 		if not compressed or compressed == "" then
@@ -165,42 +165,45 @@ function coCompressGMA(path, name)
 
 		compressed_size = #compressed
 		file.CreateDir(COMPRESSED_DIR)
-		file.Write(out_path, compressed)
+		file.Write(output_path, compressed)
 	end
 
-	co.sleep(0.3)
+	outfitter.co.sleep(0.3)
 
-	dbgn(2, "coCompressGMA", "finished collecting 2", coMinimizeGarbage())
+	outfitter.coMinimizeGarbage()
+	outfitter.dbgn(2, "coCompressGMA", "finished collecting 2")
 
-	if file.Size(out_path, "DATA") ~= compressed_size then
+	if file.Size(output_path, "DATA") ~= compressed_size then
 		return nil, "filewrite"
 	end
 
-	return "data/" .. out_path, size, compressed_size
+	return "data/" .. output_path, size, compressed_size
 end
 
 local function request(url, method)
-	local done, wait = co.newcb()
+	local done, wait = outfitter.co.newcb()
 	local started = HTTP({
 		url = url,
 		method = method,
+
 		success = function(code, body, headers)
 			done(body or "", headers or {}, code)
 		end,
-		failed = function(reason)
-			done(nil, reason)
+
+		failed = function()
+			done(nil, "http error")
 		end,
 	})
 
 	if started == false then
-		return nil, "download"
+		return nil, "http error"
 	end
 
 	return wait()
 end
 
 local function over_limit(size)
-	local limit = OutfitMaxSize()
+	local limit = outfitter.OutfitMaxSize()
 
 	return size > 1073741824 or (limit > 0 and size > limit)
 end
@@ -243,25 +246,25 @@ local function download(url)
 	return "data/" .. name, digest
 end
 
-function URLFilename(url)
+function outfitter.URLFilename(url)
 	return string.match(string.gsub(url, "[?#].*$", ""), "([^/]+)$")
 end
 
-local fetch, downloads = co.cached_worker(function(url)
-	local id = URLFilename(url) or "httpgma:" .. util.CRC(url)
-	SetUIFetching(id, true, nil, true)
-	local original, digest = download(MakeURLDownloadable(url))
-	SetUIFetching(id, false, not original and digest or nil, true)
+local fetch, downloads = outfitter.co.cached_worker(function(url)
+	local id = outfitter.URLFilename(url) or "httpgma:" .. util.CRC(url)
+	outfitter.SetUIFetching(id, true, nil, true)
+	local original, digest = download(outfitter.MakeURLDownloadable(url))
+	outfitter.SetUIFetching(id, false, not original and digest or nil, true)
 
 	if not original then
 		return nil, digest
 	end
 
 	local path = original
-	local ok, title = GMABlacklist(path)
+	local ok, title = outfitter.GMABlacklist(path)
 
 	if not ok and title == "notgma" then
-		local size, reason = LZMASize(path)
+		local size, reason = outfitter.LZMASize(path)
 
 		if not size then
 			return nil, reason == "notlzma" and "notgma" or reason
@@ -271,31 +274,31 @@ local fetch, downloads = co.cached_worker(function(url)
 			return nil, "oversize"
 		end
 
-		path, reason = coDecompress(path)
+		path, reason = outfitter.coDecompress(path)
 
 		if not path then
 			return nil, reason
 		end
 
-		ok, title = GMABlacklist(path)
+		ok, title = outfitter.GMABlacklist(path)
 	end
 
 	if not ok then
 		return nil, title
 	end
 
-	if IsTitleNSFW(title or "") then
+	if outfitter.IsTitleNSFW(title or "") then
 		return nil, "blocked title"
 	end
 
-	if ShouldStripLuaFromDownloads() then
+	if outfitter.ShouldStripLuaFromDownloads() then
 		local handle = file.Open(path, "rb", "MOD")
 
 		if not handle then
 			return nil, "file"
 		end
 
-		local rebuilt = RebuildNoLua(handle, string.sub(digest, 1, 32), true)
+		local rebuilt = outfitter.RebuildNoLua(handle, string.sub(digest, 1, 32), true)
 		handle:Close()
 
 		if not rebuilt then
@@ -307,7 +310,7 @@ local fetch, downloads = co.cached_worker(function(url)
 		end
 	end
 
-	local models, extra = GMAPlayerModels(path)
+	local models, extra = outfitter.GMAPlayerModels(path)
 
 	if not models then
 		return nil, extra or "mdlparse"
@@ -316,26 +319,26 @@ local fetch, downloads = co.cached_worker(function(url)
 	return { path = path, downloaded_path = original, sha1 = digest, title = title, models = models, extra = extra }
 end)
 
-function coFetchGMA(url)
+function outfitter.coFetchGMA(url)
 	local data, err = fetch(url)
 
-	if data and IsTitleNSFW(data.title or "") then
+	if data and outfitter.IsTitleNSFW(data.title or "") then
 		return nil, "blocked title"
 	end
 
 	return data, err
 end
 
-function GetDownloadedHTTPGMA(url)
+function outfitter.GetDownloadedHTTPGMA(url)
 	local result = downloads[url]
 
 	return result and result[1].downloaded_path
 end
 
-function NeedHTTPGMA(url, client, model)
-	if co.make(url, client, model) then
+function outfitter.NeedHTTPGMA(url, client, model)
+	if outfitter.co.make(outfitter.NeedHTTPGMA, url, client, model) then
 		return
 	end
 
-	return MountOutfit(url, client, model)
+	return outfitter.MountOutfit(url, client, model)
 end

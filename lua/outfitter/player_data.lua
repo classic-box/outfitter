@@ -1,5 +1,4 @@
 -- Preserve the NetData wire format used by existing clients and other addons.
-local channel = "NetData"
 local Player = FindMetaTable("Player")
 local values = GetNetDataTable and GetNetDataTable() or {}
 
@@ -59,12 +58,12 @@ if CLIENT then
 
 	function Player:SetNetData(key, value)
 		assert(self == LocalPlayer(), "Only your own player data can be sent")
-		net.Start(channel)
+		net.Start("NetData")
 		write_value(key, value)
 		net.SendToServer()
 	end
 
-	net.Receive(channel, function(bits)
+	net.Receive("NetData", function(bits)
 		local id = net.ReadUInt(16)
 
 		if id < 2 then
@@ -82,7 +81,7 @@ if CLIENT then
 
 		local old = values[id] and values[id][key]
 		set(id, key, value)
-		local change, override = hook.Run(channel, id, key, value, old)
+		local change, override = hook.Run("NetData", id, key, value, old)
 
 		if change == true then
 			set(id, key, override)
@@ -92,7 +91,7 @@ if CLIENT then
 	return
 end
 
-util.AddNetworkString(channel)
+util.AddNetworkString("NetData")
 
 -- Preserve ordering during a join burst without flooding a client's net buffer.
 local queues = {}
@@ -112,7 +111,7 @@ local function flush()
 
 				queue[queue.first] = nil
 				queue.first = queue.first + 1
-				net.Start(channel)
+				net.Start("NetData")
 				net.WriteUInt(message.id, 16)
 
 				if message.key then
@@ -125,13 +124,13 @@ local function flush()
 	end
 
 	if not next(queues) then
-		hook.Remove("Tick", channel)
+		hook.Remove("Tick", "NetData")
 	end
 end
 
 local function enqueue(recipient, id, key, value)
 	if not next(queues) then
-		hook.Add("Tick", channel, flush)
+		hook.Add("Tick", "NetData", flush)
 	end
 
 	local queue = queues[recipient] or { first = 1, last = 0 }
@@ -147,7 +146,7 @@ local function enqueue(recipient, id, key, value)
 	queue[queue.last] = { id = id, key = key, value = value }
 end
 
-hook.Add("PlayerInitialSpawn", channel, function(recipient)
+hook.Add("PlayerInitialSpawn", "NetData", function(recipient)
 	enqueue(recipient, 1)
 
 	for _, client in player.Iterator() do
@@ -161,7 +160,7 @@ hook.Add("PlayerInitialSpawn", channel, function(recipient)
 	enqueue(recipient, 0)
 end)
 
-hook.Add("PlayerDisconnected", channel, function(client)
+hook.Add("PlayerDisconnected", "NetData", function(client)
 	values[client:UserID()] = nil
 	queues[client] = nil
 end)
@@ -192,14 +191,14 @@ function Player:NetDataShouldLimit(key, seconds)
 	limits[key] = now + (seconds or 1)
 end
 
-net.Receive(channel, function(bits, client)
+net.Receive("NetData", function(bits, client)
 	local key, value = read_value(bits)
 
 	if not key then
 		return
 	end
 
-	local accepted, override = hook.Run(channel, client, key, value)
+	local accepted, override = hook.Run("NetData", client, key, value)
 
 	if accepted == true then
 		if override ~= nil then

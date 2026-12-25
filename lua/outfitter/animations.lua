@@ -1,7 +1,3 @@
-local tag = "outfitter"
-
-module(tag, package.seeall)
-
 local function fix_npc_wrong_anim(client, slot)
 	local seq_bad = client:LookupSequence("jump_holding_land")
 
@@ -14,14 +10,15 @@ local function fix_npc_wrong_anim(client, slot)
 	if seq_ok <= 0 then
 		return
 	end
+
 	client:AnimSetGestureSequence(slot, seq_ok)
 end
 
 local Player = FindMetaTable("Player")
-_M.original_gesture = rawget(_M, "original_gesture") or Player.AnimRestartGesture
+outfitter.original_gesture = outfitter.original_gesture or Player.AnimRestartGesture
 
 function Player:AnimRestartGesture(slot, act, ...)
-	local result = original_gesture(self, slot, act, ...)
+	local result = outfitter.original_gesture(self, slot, act, ...)
 
 	if act == ACT_LAND then
 		fix_npc_wrong_anim(self, slot)
@@ -31,22 +28,21 @@ function Player:AnimRestartGesture(slot, act, ...)
 end
 
 do
-	local fix_tag = tag .. "_fix_anims"
-
 	local fixing
 
 	local function do_fix()
 		fixing = false
-		FixLocalPlayerAnimations()
+		outfitter.FixLocalPlayerAnimations()
 	end
 
 	local function queue_fix()
 		if fixing then
 			return
 		end
-		timer.Create(fix_tag, 0.678, 1, do_fix)
+
+		timer.Create("outfitter_fix_anims", 0.678, 1, do_fix)
 		fixing = true
-		dbgn(5, "Queueing local player animation fixing due to changed model")
+		outfitter.dbgn(5, "Queueing local player animation fixing due to changed model")
 	end
 
 	local last_model_index
@@ -68,16 +64,14 @@ do
 		queue_fix()
 	end
 
-	hook.Add("CreateMove", fix_tag, create_move)
+	hook.Add("CreateMove", "outfitter_fix_anims", create_move)
 end
 
 -- Fix TTT and other gamemodes setting playermodel
-TTTFIX = engine.ActiveGamemode() == "terrortown" and true or nil
+outfitter.TTTFIX = engine.ActiveGamemode() == "terrortown" and true or nil
 
-if TTTFIX then
-	local ttt_tag = "outfitter_tttfix"
-
-	hook.Add("PrePlayerDraw", ttt_tag, function(client)
+if outfitter.TTTFIX then
+	hook.Add("PrePlayerDraw", "outfitter_tttfix", function(client)
 		local model = client:GetEnforceModel()
 
 		if not model or model == "" then
@@ -91,7 +85,7 @@ if TTTFIX then
 		if model == client:GetModel() then
 			return
 		end
-		dbgn(11, "fixEnforce", client, client:GetModel(), "->", model)
+		outfitter.dbgn(11, "fixEnforce", client, client:GetModel(), "->", model)
 		client:EnforceModel(model)
 	end)
 end

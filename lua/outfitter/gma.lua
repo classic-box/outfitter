@@ -1,5 +1,3 @@
-module("outfitter.gma", package.seeall)
-
 local MAX_FILES = 2 ^ 14
 local MAX_FILE_SIZE = 2 ^ 30
 local COPY_CHUNK = 1024 * 1024
@@ -91,18 +89,18 @@ local function parse(handle)
 	}
 end
 
-local function u32(n)
-	return string.char(bit.band(n, 0xFF), bit.band(bit.rshift(n, 8), 0xFF), bit.band(bit.rshift(n, 16), 0xFF), bit.rshift(n, 24))
+local function u32(value)
+	return string.char(bit.band(value, 0xFF), bit.band(bit.rshift(value, 8), 0xFF), bit.band(bit.rshift(value, 16), 0xFF), bit.rshift(value, 24))
 end
 
 local function has_crc(file_meta)
 	return file_meta.crc and file_meta.crc ~= 0
 end
 
-local function read_file(fd, file_meta)
-	fd:Seek(file_meta.offset)
+local function read_file(handle, file_meta)
+	handle:Seek(file_meta.offset)
 
-	local data = fd:Read(file_meta.size)
+	local data = handle:Read(file_meta.size)
 
 	if not data or #data ~= file_meta.size then
 		return nil, "read failed"
@@ -160,10 +158,10 @@ local function pack_header(meta)
 	table.insert(parts, (meta.author or "") .. "\0")
 	table.insert(parts, u32(meta.addon_version))
 
-	for idx, file_meta in ipairs(meta.files) do
+	for index, file_meta in ipairs(meta.files) do
 		assert(file_meta.size < MAX_FILE_SIZE)
 
-		table.insert(parts, u32(idx) .. file_meta.filename .. "\0" .. u32(file_meta.size) .. "\0\0\0\0" .. u32(file_meta.crc or 0))
+		table.insert(parts, u32(index) .. file_meta.filename .. "\0" .. u32(file_meta.size) .. "\0\0\0\0" .. u32(file_meta.crc or 0))
 	end
 
 	table.insert(parts, "\0\0\0\0") -- file number 0 (ends listing)
@@ -171,53 +169,53 @@ local function pack_header(meta)
 	return table.concat(parts)
 end
 
--- Files that sit right after each other in the source are copied as a single run
-local function group_runs(meta, out_pos)
+-- Copy contiguous files in one pass.
+local function group_runs(meta, output_offset)
 	local runs = {}
 	local run
 
 	for _, file_meta in ipairs(meta.files) do
-		local fd = file_meta.fd or meta.fd
+		local handle = file_meta.fd or meta.fd
 		local offset = file_meta.offset
 		local size = file_meta.size
 
-		if run and run.fd == fd and run.offset + run.size == offset then
+		if run and run.fd == handle and run.offset + run.size == offset then
 			run.size = run.size + size
 		else
-			run = { fd = fd, offset = offset, size = size }
+			run = { fd = handle, offset = offset, size = size }
 			table.insert(runs, run)
 		end
 
-		file_meta.offset = out_pos
-		out_pos = out_pos + size
+		file_meta.offset = output_offset
+		output_offset = output_offset + size
 	end
 
-	return runs, out_pos
+	return runs, output_offset
 end
 
-local function copy_run(src, dst, offset, size, collect)
-	src:Seek(offset)
+local function copy_run(source, destination, offset, size, collect)
+	source:Seek(offset)
 
 	while size > 0 do
-		local n = size < COPY_CHUNK and size or COPY_CHUNK
-		local data = src:Read(n)
+		local chunk_size = size < COPY_CHUNK and size or COPY_CHUNK
+		local data = source:Read(chunk_size)
 
-		if not data or #data ~= n then
+		if not data or #data ~= chunk_size then
 			return false
 		end
 
-		dst:Write(data)
-		size = size - n
+		destination:Write(data)
+		size = size - chunk_size
 
 		if collect then
-			collect(n)
+			collect(chunk_size)
 		end
 	end
 
 	return true
 end
 
-local function copy_verified(meta, dst, out_pos, collect)
+local function copy_verified(meta, destination, output_offset, collect)
 	for _, file_meta in ipairs(meta.files) do
 		local data, err = read_file(file_meta.fd or meta.fd, file_meta)
 
@@ -229,54 +227,54 @@ local function copy_verified(meta, dst, out_pos, collect)
 			return nil, "file corrupted"
 		end
 
-		file_meta.offset = out_pos
-		out_pos = out_pos + file_meta.size
+		file_meta.offset = output_offset
+		output_offset = output_offset + file_meta.size
 
-		dst:Write(data)
+		destination:Write(data)
 
 		if collect then
 			collect(file_meta.size)
 		end
 	end
 
-	return out_pos
+	return output_offset
 end
 
-local function build(meta, gma, collect, verify_crc)
+local function build(meta, output, collect, verify_crc)
 	if collect then
 		collect(true)
 	end
 
 	local header = pack_header(meta)
-	local out_pos = gma:Tell() + #header
+	local output_offset = output:Tell() + #header
 
-	gma:Write(header)
+	output:Write(header)
 
 	if verify_crc then
-		local size, err = copy_verified(meta, gma, out_pos, collect)
+		local size, err = copy_verified(meta, output, output_offset, collect)
 
 		if not size then
 			return nil, err
 		end
 
-		out_pos = size
+		output_offset = size
 	else
-		local runs, size = group_runs(meta, out_pos)
+		local runs, size = group_runs(meta, output_offset)
 
 		for _, run in ipairs(runs) do
-			if not copy_run(run.fd, gma, run.offset, run.size, collect) then
+			if not copy_run(run.fd, output, run.offset, run.size, collect) then
 				return nil, "read failed"
 			end
 		end
 
-		out_pos = size
+		output_offset = size
 	end
 
 	if collect then
 		collect(false)
 	end
 
-	return out_pos
+	return output_offset
 end
 
 local function should_strip(filename)
@@ -322,16 +320,15 @@ local function strip_files(meta)
 	return meta
 end
 
--- Writes in_fd|parsed_gma_metadata to out_fd while applying a list of transforming processors to it
---  - processors: { function(gma_metadata) gma_metadata.name="name changed" return gma_metadata end, ... }
---  - collect (optional): garbage collection callback (cannot be async if using DownloadUGC)
-local function process(in_fd, out_fd, processors, collect, verify_crc)
-	local meta, err, err2
+-- Processors can replace the metadata or return true to stop the chain.
+-- The collection callback must not yield inside DownloadUGC.
+local function process(input, output, processors, collect, verify_crc)
+	local meta, err, detail
 
-	if istable(in_fd) then
-		meta = in_fd
+	if istable(input) then
+		meta = input
 	else
-		meta, err = parse(in_fd)
+		meta, err = parse(input)
 
 		if not meta then
 			return nil, err
@@ -339,18 +336,18 @@ local function process(in_fd, out_fd, processors, collect, verify_crc)
 	end
 
 	for _, processor in ipairs(processors) do
-		local meta_new
-		meta_new, err, err2 = processor(meta)
+		local next_meta
+		next_meta, err, detail = processor(meta)
 
-		if not meta_new then
-			return nil, err, err2
+		if not next_meta then
+			return nil, err, detail
 		end
 
-		if meta_new == true then
+		if next_meta == true then
 			break
 		end
 
-		meta = meta_new
+		meta = next_meta
 	end
 
 	if meta.error then
@@ -362,7 +359,7 @@ local function process(in_fd, out_fd, processors, collect, verify_crc)
 	end
 
 	local size
-	size, err = build(meta, out_fd, collect, verify_crc)
+	size, err = build(meta, output, collect, verify_crc)
 
 	if not size then
 		return nil, err
@@ -376,22 +373,21 @@ end
 file.CreateDir("cache")
 file.CreateDir(CACHE_DIR)
 
-local function rebuild_nolua_cache_purge(cb)
+local function rebuild_nolua_cache_purge(keep_file)
 	local files = file.Find(CACHE_PATTERN, "DATA")
 
 	for _, name in ipairs(files or {}) do
 		local path = CACHE_DIR .. "/" .. name
 
-		if not cb or cb(path) ~= true then
+		if not keep_file or keep_file(path) ~= true then
 			file.Delete(path)
 		end
 	end
 end
 
--- always_overwrite: overwrite if existing, used for high security
--- return:
---  - mount_path (string), new_file (boolean): path for MountGMA and whether or not file is just written or likely already mounted
-local function rebuild_nolua(in_fd, id, always_overwrite, collect, verify_crc)
+---@return string|nil mount_path Path for game.MountGMA.
+---@return boolean|string created Whether the archive was rebuilt, or an error on failure.
+local function rebuild_nolua(input, id, always_overwrite, collect, verify_crc)
 	if not id then
 		uid = uid + 1
 		id = os.date(DATE_FORMAT) .. "-" .. uid
@@ -400,29 +396,29 @@ local function rebuild_nolua(in_fd, id, always_overwrite, collect, verify_crc)
 	local write_path = string.format(CACHE_FILE_FORMAT, CACHE_DIR, id)
 	local mount_path = MOUNT_PREFIX .. write_path
 
-	local out_fd = file.Open(write_path, "wb", "DATA")
+	local output = file.Open(write_path, "wb", "DATA")
 
-	if not out_fd then
+	if not output then
 		if always_overwrite then
 			return nil, "not writable"
 		end
 
 		if file.Size(write_path, "DATA") > MIN_CACHED_SIZE then
-			-- likely already mounted!
+			-- An existing mount can prevent the file from being opened for writing.
 			return mount_path, false
 		end
 
 		return nil, "not writable"
 	end
 
-	local ok, meta, err = xpcall(process, debug.traceback, in_fd, out_fd, { strip_files }, collect, verify_crc)
+	local ok, meta, err = pcall(process, input, output, { strip_files }, collect, verify_crc)
 
 	if not ok then
 		err = meta
 		meta = nil
 	end
 
-	out_fd:Close()
+	output:Close()
 
 	if not meta then
 		file.Delete(write_path)
@@ -433,10 +429,12 @@ local function rebuild_nolua(in_fd, id, always_overwrite, collect, verify_crc)
 	return mount_path, true
 end
 
-_M.build = build
-_M.parse = parse
-_M.verify_files = verify_files
-_M.process = process
-_M.strip_files = strip_files
-_M.rebuild_nolua = rebuild_nolua
-_M.rebuild_nolua_cache_purge = rebuild_nolua_cache_purge
+outfitter.gma = {
+	build = build,
+	parse = parse,
+	verify_files = verify_files,
+	process = process,
+	strip_files = strip_files,
+	rebuild_nolua = rebuild_nolua,
+	rebuild_nolua_cache_purge = rebuild_nolua_cache_purge,
+}

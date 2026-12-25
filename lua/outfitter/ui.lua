@@ -1,153 +1,149 @@
-module("outfitter", package.seeall)
-
-local GENERIC = "ui/buttonclick.wav"
-
+local CLICK_SOUND = "ui/buttonclick.wav"
 local NO_UI = OUTFITTER_NO_UI
 
-function UIOpenGUI(requested_model)
+function outfitter.UIOpenGUI(requested_model)
 	if not NO_UI then
-		return GUIOpen(nil, requested_model)
+		return outfitter.GUIOpen(nil, requested_model)
 	end
 end
 
-function UIStateChanged()
+function outfitter.UIStateChanged()
 	hook.Run("OutfitterUIState")
 end
 
-local history = ReadOutfitData(Tag) or {}
+local history = outfitter.ReadOutfitData("outfitter") or {}
 
-function UIGetHistory()
+function outfitter.UIGetHistory()
 	return history
 end
 
-function UIAddHistory(workshop_id, title, model)
+function outfitter.UIAddHistory(workshop_id, title, model)
 	if not title or not model or not workshop_id then
 		return
 	end
 
-	local hist = UIGetHistory()
+	local entries = outfitter.UIGetHistory()
 
-	for k, v in next, hist do
-		if tostring(v[1]) == tostring(workshop_id) and v[2] == model then
-			table.remove(hist, k)
+	for index, entry in next, entries do
+		if tostring(entry[1]) == tostring(workshop_id) and entry[2] == model then
+			table.remove(entries, index)
 			break
 		end
 	end
 
-	local t = { workshop_id, model, title }
-	table.insert(hist, t)
-	SaveOutfitData(Tag, hist)
-	UIStateChanged()
+	local new_entry = { workshop_id, model, title }
+	table.insert(entries, new_entry)
+	outfitter.SaveOutfitData("outfitter", entries)
+	outfitter.UIStateChanged()
 
-	return t
+	return new_entry
 end
 
-function UIDelHistory(n)
-	local hist = UIGetHistory()
+function outfitter.UIDelHistory(index)
+	local entries = outfitter.UIGetHistory()
 	local result
 
-	if n < 0 then
-		table.Empty(hist)
+	if index < 0 then
+		table.Empty(entries)
 	else
-		result = table.remove(hist, n)
+		result = table.remove(entries, index)
 	end
-	SaveOutfitData(Tag, hist)
-	UIStateChanged()
+
+	outfitter.SaveOutfitData("outfitter", entries)
+	outfitter.UIStateChanged()
 
 	return result
 end
 
-function UIClearHistory()
-	UIDelHistory(-1)
+function outfitter.UIClearHistory()
+	outfitter.UIDelHistory(-1)
 end
 
 local function download_error(source, err)
-	local key = IsHTTPURL(source) and "outfitter_dlfailurl" or "outfitter_dlfailws"
+	local key = outfitter.IsHTTPURL(source) and "outfitter_dlfailurl" or "outfitter_dlfailws"
 
-	return L(key, source, ExplainErrorCode(err, source) or L("outfitter_err_unknown"))
+	return outfitter.L(key, source, outfitter.ExplainErrorCode(err, source))
 end
 
 local selection_version = 0
 local model_list
 local hands_list
-local chosen_download_info
+local selected_source
 local tried_mounting
 local mount_path
-local chosen_mdl
+local selected_index
 local model_details
-local chosen_dependency_manifest
+local selected_manifest
 
-function UIGetMDLList()
+function outfitter.UIGetMDLList()
 	return model_list
 end
 
-function UIGetMDLListExtra()
+function outfitter.UIGetMDLListExtra()
 	return model_details
 end
 
-function UITriedMounting()
+function outfitter.UITriedMounting()
 	return tried_mounting
 end
 
-function UIGetChosenMDL()
-	return chosen_mdl
+function outfitter.UIGetChosenMDL()
+	return selected_index
 end
 
-function UIGetWSID()
-	return tonumber(chosen_download_info)
+function outfitter.UIGetWSID()
+	return tonumber(selected_source)
 end
 
-function UIGetDownloadInfo()
-	return not tonumber(chosen_download_info) and chosen_download_info
+function outfitter.UIGetDownloadInfo()
+	return not tonumber(selected_source) and selected_source
 end
 
-function UIGetDownloadInfoX()
-	return chosen_download_info
+function outfitter.UIGetDownloadInfoX()
+	return selected_source
 end
 
-function UIGetDependencyManifest()
-	return chosen_dependency_manifest
+function outfitter.UIGetDependencyManifest()
+	return selected_manifest
 end
 
-local function find_model_index(mdls, model)
-	for k, v in ipairs(mdls) do
-		if v.Name == model then
-			return k
+local function find_model_index(models, model)
+	for index, entry in ipairs(models) do
+		if entry.Name == model then
+			return index
 		end
 	end
 end
 
--- Point the selection state at an outfit that is already worn (autowear, api.apply,
--- state lost to a Lua refresh) so frontends can show it. Applies and mounts nothing.
-function UIAdoptOutfit(workshop_id, model, path, mdls, details, dependency_manifest)
+-- Restore the UI selection without remounting or reapplying the current outfit.
+function outfitter.UIAdoptOutfit(workshop_id, model, path, models, details, dependency_manifest)
 	local list = {}
 
-	for k, v in ipairs(istable(mdls) and mdls or {}) do
-		list[k] = v
+	for index, entry in ipairs(istable(models) and models or {}) do
+		list[index] = entry
 	end
 
-	local n = find_model_index(list, model)
+	local index = find_model_index(list, model)
 
-	if not n then
-		n = #list + 1
-		list[n] = { Name = model }
+	if not index then
+		index = #list + 1
+		list[index] = { Name = model }
 	end
 
-	chosen_download_info = workshop_id
+	selected_source = workshop_id
 	model_list = list
 	model_details = istable(details) and details or nil
 	hands_list = model_details and model_details.hands
 	mount_path = path
 	tried_mounting = nil
-	chosen_mdl = n
-	chosen_dependency_manifest = NormalizeDependencyManifest(dependency_manifest)
+	selected_index = index
+	selected_manifest = outfitter.NormalizeDependencyManifest(dependency_manifest)
 
-	UIStateChanged()
+	outfitter.UIStateChanged()
 end
 
--- extra.discards failed a check; extra.potential passed checks but is not a player model.
--- Returns at most max entries sorted by path, and the total count.
-function UIGetRejectedModels(max)
+-- Include both invalid files and valid models that cannot be worn.
+function outfitter.UIGetRejectedModels(limit)
 	local extra = model_details
 
 	if not extra then
@@ -156,30 +152,31 @@ function UIGetRejectedModels(max)
 
 	local listed = {}
 
-	for _, v in ipairs(model_list or {}) do
-		listed[v.Name] = true
+	for _, entry in ipairs(model_list or {}) do
+		listed[entry.Name] = true
 	end
 
-	local t = {}
+	local rejected = {}
 
-	for _, src in ipairs({ extra.discards or {}, extra.potential or {} }) do
-		for _, entry in pairs(src) do
+	for _, candidates in ipairs({ extra.discards or {}, extra.potential or {} }) do
+		for _, entry in pairs(candidates) do
 			if entry.Name and not listed[entry.Name] then
-				t[#t + 1] = entry
+				rejected[#rejected + 1] = entry
 			end
 		end
 	end
-	table.sort(t, function(a, b)
+
+	table.sort(rejected, function(a, b)
 		return a.Name < b.Name
 	end)
 
-	local total = #t
+	local total = #rejected
 
-	for i = total, (max or 30) + 1, -1 do
-		t[i] = nil
+	for i = total, (limit or 30) + 1, -1 do
+		rejected[i] = nil
 	end
 
-	return t, total
+	return rejected, total
 end
 
 local category_reasons = {
@@ -190,60 +187,45 @@ local category_reasons = {
 	prop = "outfitter_reject_prop",
 }
 
-local player_reasons = {
-	nobones = "outfitter_err_nobones",
-	noattachments = "outfitter_err_noattachments",
-	attachments = "outfitter_reject_attachments",
-	physics = "outfitter_reject_physics",
-	["bad model version"] = "outfitter_reject_version",
-	valid = "outfitter_reject_valid",
-	arms = "outfitter_reject_arms",
-	badinclude = "outfitter_reject_badinclude",
-	hdr = "outfitter_reject_header",
-}
+function outfitter.UIGetRejectReasons(entry)
+	local reasons = {}
 
--- Human readable reasons why a rejected model entry is not offered as a player model
-function UIGetRejectReasons(entry)
-	local t = {}
-
-	local function add(s)
-		if s and not table.HasValue(t, s) then
-			t[#t + 1] = s
+	local function add(reason)
+		if reason and not table.HasValue(reasons, reason) then
+			reasons[#reasons + 1] = reason
 		end
 	end
 
 	if entry.category and category_reasons[entry.category] then
-		add(L(category_reasons[entry.category]))
+		add(outfitter.L(category_reasons[entry.category]))
 	end
 
-	local perr = entry.error_player
+	local function add_reason(err)
+		if not err then
+			return
+		end
 
-	if perr then
-		add(player_reasons[perr] and L(player_reasons[perr]) or L("outfitter_reject_other", perr))
+		local reason = outfitter.TranslateError(err)
+		add(reason ~= err and reason or outfitter.L("outfitter_reject_other", err))
 	end
 
-	local verr = entry.error_vvd
-
-	if verr then
-		local translated = TranslateError(verr)
-		add(translated ~= verr and translated or L("outfitter_reject_other", verr))
-	end
+	add_reason(entry.error_player)
+	add_reason(entry.error_vvd)
 
 	if entry.discard == "phy" then
-		add(L("outfitter_reject_phy"))
+		add(outfitter.L("outfitter_reject_phy"))
 	elseif entry.discard == "MDLIsPlayermodel" then
-		add(L("outfitter_reject_unreadable"))
+		add(outfitter.L("outfitter_reject_unreadable"))
 	end
 
-	if #t == 0 then
-		add(L("outfitter_reject_notplayer"))
+	if #reasons == 0 then
+		add(outfitter.L("outfitter_reject_notplayer"))
 	end
 
-	return t
+	return reasons
 end
 
--- Opens a listed model for inspection: from the game filesystem when mounted, otherwise
--- straight out of the chosen addon's gma. Returns mdl, size, set of files in the gma.
+-- Inspect unmounted models directly in the archive.
 local function open_listed_mdl(path, gma_path)
 	if file.Exists(path, "GAME") then
 		local model = mdlinspect.Open(path)
@@ -259,19 +241,19 @@ local function open_listed_mdl(path, gma_path)
 		return nil, "not downloaded"
 	end
 
-	local f = file.Open(gma_path, "rb", "MOD") or file.Open(gma_path, "rb", "GAME")
+	local handle = file.Open(gma_path, "rb", "MOD") or file.Open(gma_path, "rb", "GAME")
 
-	if not f then
+	if not handle then
 		return nil, "addon file not readable"
 	end
 
-	local archive, err = gmaparse.Parser(f)
+	local archive, err = gmaparse.Parser(handle)
 	local ok = archive and archive:ParseHeader()
 
 	if not ok then
-		f:Close()
+		handle:Close()
 
-		return nil, tostring(err or (archive and archive:GetError()) or "gma")
+		return nil, err or "gma-parse"
 	end
 
 	local files, offset, size = {}, nil, nil
@@ -280,7 +262,7 @@ local function open_listed_mdl(path, gma_path)
 		local entry, failure = archive:EnumFiles()
 
 		if failure then
-			f:Close()
+			handle:Close()
 
 			return nil, failure
 		end
@@ -297,15 +279,15 @@ local function open_listed_mdl(path, gma_path)
 	end
 
 	if not offset or not archive:SeekToFileOffset(offset) then
-		f:Close()
+		handle:Close()
 
 		return nil, "model not in addon"
 	end
 
-	local model, model_error = mdlinspect.Open(f)
+	local model, model_error = mdlinspect.Open(handle)
 
 	if not model then
-		f:Close()
+		handle:Close()
 
 		return nil, tostring(model_error)
 	end
@@ -313,20 +295,19 @@ local function open_listed_mdl(path, gma_path)
 	return model, size, files
 end
 
--- gma_path defaults to the chosen addon
-function UIGetModelInfo(path, gma_path)
+function outfitter.UIGetModelInfo(path, gma_path)
 	if not isstring(path) then
 		return nil, "no model"
 	end
 
-	local model, size, gmafiles = open_listed_mdl(path, gma_path)
+	local model, size, archive_files = open_listed_mdl(path, gma_path)
 
 	if not model then
 		return nil, size
 	end
 
 	local info = { path = path, size = size }
-	local ok, err = pcall(function()
+	local ok = pcall(function()
 		assert(model:ParseHeader(), "header")
 		info.name = model.name
 		info.version = model.version
@@ -347,14 +328,14 @@ function UIGetModelInfo(path, gma_path)
 		info.textures = {}
 		info.missing = {}
 
-		for _, t in ipairs(model:Textures()) do
-			local name = t[1]
+		for _, texture in ipairs(model:Textures()) do
+			local name = texture[1]
 			local found
 
 			for _, dir in ipairs(info.texturedirs) do
-				local vmt = string.lower(string.gsub(string.gsub("materials/" .. dir .. name .. ".vmt", "\\", "/"), "//+", "/"))
+				local material_path = string.lower(string.gsub(string.gsub("materials/" .. dir .. name .. ".vmt", "\\", "/"), "//+", "/"))
 
-				if (gmafiles and gmafiles[vmt]) or file.Exists(vmt, "GAME") then
+				if (archive_files and archive_files[material_path]) or file.Exists(material_path, "GAME") then
 					found = true
 					break
 				end
@@ -367,16 +348,17 @@ function UIGetModelInfo(path, gma_path)
 			end
 		end
 	end)
+
 	model:Close()
 
 	if not ok then
-		return nil, tostring(err)
+		return nil, "hdr"
 	end
 
 	return info
 end
 
-function coUIAdoptCurrentOutfit()
+function outfitter.coUIAdoptCurrentOutfit()
 	local client = LocalPlayer()
 
 	if not IsValid(client) then
@@ -389,28 +371,28 @@ function coUIAdoptCurrentOutfit()
 		return
 	end
 
-	if tostring(chosen_download_info) == tostring(source) and model_list then
+	if tostring(selected_source) == tostring(source) and model_list then
 		local index = find_model_index(model_list, model)
 
 		if index then
 			local manifest = client:OutfitDependencyManifest()
 
-			if chosen_mdl ~= index or DependencyManifestID(chosen_dependency_manifest) ~= DependencyManifestID(manifest) then
-				chosen_dependency_manifest = manifest
-				chosen_mdl = index
-				UIStateChanged()
+			if selected_index ~= index or outfitter.DependencyManifestID(selected_manifest) ~= outfitter.DependencyManifestID(manifest) then
+				selected_manifest = manifest
+				selected_index = index
+				outfitter.UIStateChanged()
 			end
 
 			return true
 		end
 	end
 
-	if not tonumber(source) and not GetDownloadedHTTPGMA(source) then
+	if not tonumber(source) and not outfitter.GetDownloadedHTTPGMA(source) then
 		return
 	end
 
 	local version = selection_version
-	local outfit = FetchOutfit(source)
+	local outfit = outfitter.FetchOutfit(source)
 
 	if not outfit or not IsValid(client) or version ~= selection_version then
 		return
@@ -421,91 +403,92 @@ function coUIAdoptCurrentOutfit()
 	if current ~= model or current_source ~= source then
 		return
 	end
-	UIAdoptOutfit(source, model, outfit.path, outfit.models, outfit.extra, client:OutfitDependencyManifest())
+
+	outfitter.UIAdoptOutfit(source, model, outfit.path, outfit.models, outfit.extra, client:OutfitDependencyManifest())
 
 	return true
 end
 
-function UISetDependencyManifest(dependency_manifest)
-	chosen_dependency_manifest = NormalizeDependencyManifest(dependency_manifest)
+function outfitter.UISetDependencyManifest(dependency_manifest)
+	selected_manifest = outfitter.NormalizeDependencyManifest(dependency_manifest)
 end
 
-function UIApplyDependencyManifest(dependency_manifest)
-	UISetDependencyManifest(dependency_manifest)
+function outfitter.UIApplyDependencyManifest(dependency_manifest)
+	outfitter.UISetDependencyManifest(dependency_manifest)
 
 	local client = LocalPlayer()
 	local model, download_info, skin, bodygroups = client:OutfitInfo()
 
-	if model and tostring(download_info) == tostring(chosen_download_info) then
-		OnChangeOutfit(client, model, download_info, skin, bodygroups, chosen_dependency_manifest)
+	if model and tostring(download_info) == tostring(selected_source) then
+		outfitter.OnChangeOutfit(client, model, download_info, skin, bodygroups, selected_manifest)
 	end
 end
 
-function coUIReviewDependencies(workshop_id, dependency_manifest)
-	local graph, err = coResolveWSDependencies(workshop_id)
+function outfitter.coUIReviewDependencies(workshop_id, dependency_manifest)
+	local graph, err = outfitter.coResolveWSDependencies(workshop_id)
 
 	if not graph then
 		return nil, err
 	end
 
 	if graph.count == 0 then
-		return MakeDependencyManifest()
+		return outfitter.MakeDependencyManifest()
 	end
 
-	if not GUIReviewDependencies then
-		return nil, "no dependency review gui"
+	if not outfitter.GUIReviewDependencies then
+		return nil, outfitter.L("outfitter_err_dep_gui")
 	end
 
-	local cb, wait = co.newcb()
-	GUIReviewDependencies(graph, dependency_manifest, cb)
+	local on_review, wait = outfitter.co.newcb()
+	outfitter.GUIReviewDependencies(graph, dependency_manifest, on_review)
 
 	return wait()
 end
 
-function UICancelAll()
+function outfitter.UICancelAll()
 	selection_version = selection_version + 1
 	hands_list = nil
-	UIMsg(L("outfitter_unsetting"))
+	outfitter.UIMsg(outfitter.L("outfitter_unsetting"))
 
 	model_list = nil
 	model_details = nil
-	chosen_download_info = nil
+	selected_source = nil
 	mount_path = nil
 	tried_mounting = nil
-	chosen_mdl = nil
-	chosen_dependency_manifest = nil
+	selected_index = nil
+	selected_manifest = nil
 
-	UIClearBodyGroupData()
-	UIClearSkin()
-	RemoveOutfit()
-	EnforceHands()
-	UIStateChanged()
+	outfitter.UIClearBodyGroupData()
+	outfitter.UIClearSkin()
+	outfitter.RemoveOutfit()
+	outfitter.EnforceHands()
+	outfitter.UIStateChanged()
 end
 
-function UIClearBodyGroupData()
+function outfitter.UIClearBodyGroupData()
 	LocalPlayer():SetBodyGroupData(0)
 end
 
-function UIClearSkin()
+function outfitter.UIClearSkin()
 	LocalPlayer().outfitter_skin = 0
-	RequestSkin(0)
+	outfitter.RequestSkin(0)
 end
 
-function UIBroadcastMyOutfit()
-	local model, workshop_id = BroadcastMyOutfit()
+function outfitter.UIBroadcastMyOutfit()
+	local model, workshop_id = outfitter.BroadcastMyOutfit()
 
 	if model then
-		SOUND("ui/item_robot_arm_pickup.wav")
+		outfitter.SOUND("ui/item_robot_arm_pickup.wav")
 	else
-		SOUND("ui/item_robot_arm_drop.wav")
+		outfitter.SOUND("ui/item_robot_arm_drop.wav")
 	end
 
 	if model and tonumber(workshop_id) then
-		co(function()
-			local info = co_steamworks_FileInfo(workshop_id)
+		outfitter.co(function()
+			local info = outfitter.co_steamworks_FileInfo(workshop_id)
 
 			if istable(info) and info.title then
-				UIAddHistory(workshop_id, info.title, model)
+				outfitter.UIAddHistory(workshop_id, info.title, model)
 			end
 		end)
 	end
@@ -513,45 +496,45 @@ function UIBroadcastMyOutfit()
 	return model, workshop_id
 end
 
-local relay_opengui
+local open_after_apply
 
-function UIChangeModelToID(n, open_gui)
-	if co.make(n, open_gui) then
+function outfitter.UIChangeModelToID(index, open_gui)
+	if outfitter.co.make(outfitter.UIChangeModelToID, index, open_gui) then
 		return
 	end
 
-	dbg("UIChangeModelToID", n)
+	outfitter.dbg("UIChangeModelToID", index)
 
-	if not chosen_download_info then
+	if not selected_source then
 		if open_gui then
-			UIOpenGUI()
+			outfitter.UIOpenGUI()
 		end
 
-		return UIError(L("outfitter_typeonly"))
+		return outfitter.UIError(outfitter.L("outfitter_typeonly"))
 	end
 
 	if not model_list or #model_list == 0 then
 		if open_gui then
-			UIOpenGUI()
+			outfitter.UIOpenGUI()
 		end
 
-		return UIError(L("outfitter_whatmodel"))
+		return outfitter.UIError(outfitter.L("outfitter_whatmodel"))
 	end
 
-	local model = model_list[n]
+	local model = model_list[index]
 
 	if not model then
 		if open_gui then
-			UIOpenGUI()
+			outfitter.UIOpenGUI()
 		end
 
-		return UIError(L("outfitter_invalidindex"))
+		return outfitter.UIError(outfitter.L("outfitter_invalidindex"))
 	end
 
-	assert(mount_path, "mount_path missing for " .. tostring(chosen_download_info))
+	assert(mount_path, "mount_path missing for " .. tostring(selected_source))
 	local version = selection_version
 	tried_mounting = true
-	local ok, err = coMountWS(mount_path)
+	local ok, err = outfitter.coMountWS(mount_path)
 
 	if selection_version ~= version then
 		return
@@ -559,64 +542,65 @@ function UIChangeModelToID(n, open_gui)
 
 	if not ok then
 		if open_gui then
-			UIOpenGUI()
+			outfitter.UIOpenGUI()
 		end
 
-		return UIError(L("outfitter_mountwserror", err))
+		return outfitter.UIError(outfitter.L("outfitter_mountwserror", outfitter.ExplainErrorCode(err)))
 	end
 
-	UIClearBodyGroupData()
-	UIClearSkin()
+	outfitter.UIClearBodyGroupData()
+	outfitter.UIClearSkin()
 
-	chosen_mdl = n
-	relay_opengui = open_gui
+	selected_index = index
+	open_after_apply = open_gui
 
-	OnChangeOutfit(LocalPlayer(), model.Name, chosen_download_info, nil, nil, chosen_dependency_manifest)
-	dbg("EnforceHands?", ShouldHands(), n, model_list[2] == nil, hands_list, hands_list and hands_list[1])
+	outfitter.OnChangeOutfit(LocalPlayer(), model.Name, selected_source, nil, nil, selected_manifest)
+	outfitter.dbg("EnforceHands?", outfitter.ShouldHands(), index, model_list[2] == nil, hands_list, hands_list and hands_list[1])
 
-	if n == 1 and not model_list[2] and hands_list and next(hands_list) and ShouldHands() then
+	if index == 1 and not model_list[2] and hands_list and next(hands_list) and outfitter.ShouldHands() then
 		local _, entry = next(hands_list)
-		EnforceHands(entry.Name)
+		outfitter.EnforceHands(entry.Name)
 	else
-		EnforceHands()
+		outfitter.EnforceHands()
 	end
 end
 
-local silent_apply_mdl
+local silent_model
 
-function UISetSilentApplyModel(model)
-	silent_apply_mdl = model
+function outfitter.UISetSilentApplyModel(model)
+	silent_model = model
 end
 
-hook.Add("OutfitApply", Tag, function(client, model)
+hook.Add("OutfitApply", "outfitter", function(client, model)
 	if client == LocalPlayer() and model then
-		local open_gui = relay_opengui
-		relay_opengui = false
+		local open_gui = open_after_apply
+		open_after_apply = false
 
 		if NO_UI then
 			return
 		end
 
 		if model ~= "" then
-			co(coUIAdoptCurrentOutfit)
-		elseif chosen_mdl then
-			chosen_mdl = nil
-			UIStateChanged()
+			outfitter.co(outfitter.coUIAdoptCurrentOutfit)
+		elseif selected_index then
+			selected_index = nil
+			outfitter.UIStateChanged()
 		end
 
-		notification.AddLegacy(L("outfitter_changed"), NOTIFY_UNDO, 2)
-		SOUND(GENERIC)
-		-- no "type !outfit send" nag when everyone already sees it (e.g. set by the server)
-		local networked = api and api.get_player_networked_data(client)
+		notification.AddLegacy(outfitter.L("outfitter_changed"), NOTIFY_UNDO, 2)
+		outfitter.SOUND(CLICK_SOUND)
 
-		if model ~= "" and silent_apply_mdl ~= model and not (networked and networked.mdl == model) then
-			UIMsg(L("outfitter_sendoutfit"))
+		-- Server-assigned outfits are already visible to other players.
+		local networked = outfitter.api and outfitter.api.get_player_networked_data(client)
+
+		if model ~= "" and silent_model ~= model and not (networked and networked.mdl == model) then
+			outfitter.UIMsg(outfitter.L("outfitter_sendoutfit"))
 		end
 
-		silent_apply_mdl = nil
+		silent_model = nil
 
 		if open_gui then
-			UIOpenGUI()
+			outfitter.UIOpenGUI()
 		end
 	end
 end)
@@ -626,19 +610,19 @@ local function choose_source(source, open_gui, review)
 	local version = selection_version
 	local manifest
 
-	if tostring(source) == tostring(chosen_download_info) then
-		manifest = chosen_dependency_manifest
+	if tostring(source) == tostring(selected_source) then
+		manifest = selected_manifest
 	end
 
 	if not manifest then
-		local current = api.get_current()
+		local current = outfitter.api.get_current()
 
 		if current and tostring(current.download_path) == tostring(source) then
 			manifest = current.dependency_manifest
 		end
 	end
 
-	local outfit, err = FetchOutfit(source)
+	local outfit, err = outfitter.FetchOutfit(source)
 
 	if selection_version ~= version then
 		return
@@ -646,85 +630,85 @@ local function choose_source(source, open_gui, review)
 
 	if not outfit then
 		if open_gui then
-			UIOpenGUI()
+			outfitter.UIOpenGUI()
 		end
 
-		return UIError(download_error(source, err))
+		return outfitter.UIError(download_error(source, err))
 	end
 
-	if review and outfit.models[1] and ShouldMountChildren() then
-		local selected, failure = coUIReviewDependencies(source, manifest)
+	if review and outfit.models[1] and outfitter.ShouldMountChildren() then
+		local selected, failure = outfitter.coUIReviewDependencies(source, manifest)
 
 		if selection_version ~= version then
 			return
 		end
 
 		if selected == false then
-			UIOpenGUI()
+			outfitter.UIOpenGUI()
 
 			return
 		end
 
 		if failure then
-			UIError(L("outfitter_depreviewfailed", failure))
+			outfitter.UIError(outfitter.L("outfitter_depreviewfailed", failure))
 		end
 
 		manifest = selected
 	end
 
-	chosen_download_info = source
-	chosen_dependency_manifest = manifest
+	selected_source = source
+	selected_manifest = manifest
 	mount_path = outfit.path
 	model_list = outfit.models
 	model_details = outfit.extra
 	hands_list = outfit.extra.hands
-	chosen_mdl = nil
+	selected_index = nil
 	tried_mounting = false
-	UIStateChanged()
+	outfitter.UIStateChanged()
 
 	if not model_list[1] then
-		UIError(L("outfitter_validplywarn", source))
+		outfitter.UIError(outfitter.L("outfitter_validplywarn", source))
 	elseif not model_list[2] then
-		UIMsg(L("outfitter_gotmodel", MDLToUI(model_list[1].Name)))
+		outfitter.UIMsg(outfitter.L("outfitter_gotmodel", outfitter.MDLToUI(model_list[1].Name)))
 
-		return UIChangeModelToID(1, open_gui)
+		return outfitter.UIChangeModelToID(1, open_gui)
 	else
-		UIMsg(L("outfitter_models"))
+		outfitter.UIMsg(outfitter.L("outfitter_models"))
 
 		for index, model in ipairs(model_list) do
-			UIMsg(string.format(" %d. %s", index, MDLToUI(model.Name)))
+			outfitter.UIMsg(string.format(" %d. %s", index, outfitter.MDLToUI(model.Name)))
 		end
-		UIMsg(L("outfitter_choosemodelmnumber"))
+
+		outfitter.UIMsg(outfitter.L("outfitter_choosemodelmnumber"))
 	end
 
 	if open_gui then
-		GUIOpen()
+		outfitter.GUIOpen()
 	end
 end
 
-function UIChoseWorkshop(id, open_gui, review)
-	if co.make(id, open_gui, review) then
+function outfitter.UIChoseWorkshop(id, open_gui, review)
+	if outfitter.co.make(outfitter.UIChoseWorkshop, id, open_gui, review) then
 		return
 	end
 
 	return choose_source(id, open_gui, review)
 end
 
-function UIChoseHTTPGMA(url, open_gui)
-	if co.make(url, open_gui) then
+function outfitter.UIChoseHTTPGMA(url, open_gui)
+	if outfitter.co.make(outfitter.UIChoseHTTPGMA, url, open_gui) then
 		return
 	end
 
 	return choose_source(url, open_gui, false)
 end
 
-function SetAutowear()
+function outfitter.SetAutowear()
 	local client = LocalPlayer()
-
-	local current = api.get_current()
+	local current = outfitter.api.get_current()
 
 	if current then
-		local t = {
+		local saved = {
 			mdl = current.mdl,
 			wsid = current.download_path,
 			skin = current.skin,
@@ -734,28 +718,28 @@ function SetAutowear()
 			dependency_manifest = current.dependency_manifest,
 		}
 
-		SaveOutfitData(Tag .. "_autowear", t)
-		UIMsg(L("outfitter_autowearon"))
+		outfitter.SaveOutfitData("outfitter_autowear", saved)
+		outfitter.UIMsg(outfitter.L("outfitter_autowearon"))
 	else
-		ClearAutowear()
+		outfitter.ClearAutowear()
 	end
 end
 
-function ClearAutowear()
-	util.RemovePData("0", Tag .. "_autowear")
-	UIMsg(L("outfitter_autowearoff"))
+function outfitter.ClearAutowear()
+	util.RemovePData("0", "outfitter_autowear")
+	outfitter.UIMsg(outfitter.L("outfitter_autowearoff"))
 end
 
-function GetAutowear()
-	local saved = ReadOutfitData(Tag .. "_autowear")
+function outfitter.GetAutowear()
+	local saved = outfitter.ReadOutfitData("outfitter_autowear")
 
-	if saved and SanityCheckNData(saved.mdl, saved.wsid, saved.dependency_manifest) ~= false then
+	if saved and outfitter.SanityCheckNData(saved.mdl, saved.wsid, saved.dependency_manifest) ~= false then
 		return saved
 	end
 end
 
-function coDoAutowear()
-	local saved = GetAutowear()
+function outfitter.coDoAutowear()
+	local saved = outfitter.GetAutowear()
 
 	if not saved then
 		return
@@ -763,34 +747,34 @@ function coDoAutowear()
 
 	local source, model = saved.wsid, saved.mdl
 
-	if IsHTTPURL(source) and not CheckOwnHTTPURL(source) then
+	if outfitter.IsHTTPURL(source) and not outfitter.CheckOwnHTTPURL(source) then
 		return
 	end
 
 	selection_version = selection_version + 1
 	local version = selection_version
-	local outfit, err = FetchOutfit(source)
+	local outfit, err = outfitter.FetchOutfit(source)
 
 	if version ~= selection_version then
 		return
 	end
 
 	if not outfit then
-		return UIError(download_error(source, err))
+		return outfitter.UIError(download_error(source, err))
 	end
 
 	if not find_model_index(outfit.models, model) then
-		return UIError(L("outfitter_validplywarn", source))
+		return outfitter.UIError(outfitter.L("outfitter_validplywarn", source))
 	end
 
-	local ok, reason = coMountWS(outfit.path)
+	local ok, reason = outfitter.coMountWS(outfit.path)
 
 	if version ~= selection_version then
 		return
 	end
 
 	if not ok then
-		return UIError(L("outfitter_mountwserror", reason))
+		return outfitter.UIError(outfitter.L("outfitter_mountwserror", outfitter.ExplainErrorCode(reason)))
 	end
 
 	local client = LocalPlayer()
@@ -799,10 +783,10 @@ function coDoAutowear()
 		return
 	end
 
-	local manifest = NormalizeDependencyManifest(saved.dependency_manifest)
-	UISetSilentApplyModel(model)
-	OnChangeOutfit(client, model, source, saved.skin, saved.bodygroup, manifest)
-	UIAdoptOutfit(source, model, outfit.path, outfit.models, outfit.extra, manifest)
+	local manifest = outfitter.NormalizeDependencyManifest(saved.dependency_manifest)
+	outfitter.UISetSilentApplyModel(model)
+	outfitter.OnChangeOutfit(client, model, source, saved.skin, saved.bodygroup, manifest)
+	outfitter.UIAdoptOutfit(source, model, outfit.path, outfit.models, outfit.extra, manifest)
 
 	local _, hands = next(outfit.extra.hands)
 	local preferred = istable(saved.hands) and saved.hands.mdl
@@ -810,10 +794,11 @@ function coDoAutowear()
 	if preferred and outfit.extra.hands[preferred] then
 		hands = outfit.extra.hands[preferred]
 	end
-	EnforceHands(ShouldHands() and hands and hands.Name or nil)
+
+	outfitter.EnforceHands(outfitter.ShouldHands() and hands and hands.Name or nil)
 	client:SetBodyGroupData(tonumber(saved.setbodygroupdata) or 0)
-	RequestSkin(saved.skin or 0)
-	BroadcastMyOutfit()
+	outfitter.RequestSkin(saved.skin or 0)
+	outfitter.BroadcastMyOutfit()
 
 	return true
 end

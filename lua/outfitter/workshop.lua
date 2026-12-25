@@ -1,22 +1,21 @@
-module("outfitter", package.seeall)
-
+--[=[
 -- Requested models that were not accepted as player models. Not enforced (they still get
 -- mounted and set), only remembered so outfitter_status / outfitter_dump can say why.
 -- [download_info][mdl] = GMAPlayerModels entry, or false when the addon doesn't have it.
-_rejected_requests = rawget(_M, "_rejected_requests") or {}
+outfitter._rejected_requests = outfitter._rejected_requests or {}
 
-function RecordRejectedRequest(download_info, model, entry)
+function outfitter.RecordRejectedRequest(download_info, model, entry)
 	if not download_info or not model then
 		return
 	end
 
 	download_info = tostring(download_info)
-	_rejected_requests[download_info] = _rejected_requests[download_info] or {}
-	_rejected_requests[download_info][model] = entry or false
+	outfitter._rejected_requests[download_info] = outfitter._rejected_requests[download_info] or {}
+	outfitter._rejected_requests[download_info][model] = entry or false
 end
 
-function GetRejectedRequest(download_info, model)
-	local t = download_info and _rejected_requests[tostring(download_info)]
+function outfitter.GetRejectedRequest(download_info, model)
+	local t = download_info and outfitter._rejected_requests[tostring(download_info)]
 
 	if not t then
 		return nil
@@ -24,17 +23,18 @@ function GetRejectedRequest(download_info, model)
 
 	return t[model]
 end
+]=]
 
-local lookup, cache = co.cached_worker(function(id)
-	local done, wait = co.newcb()
+local lookup, cache = outfitter.co.cached_worker(function(id)
+	local done, wait = outfitter.co.newcb()
 	steamworks.FileInfo(id, done)
 
 	return wait()
 end)
 
-_ws_cache = cache
+outfitter._ws_cache = cache
 
-function co_steamworks_FileInfo(id)
+function outfitter.co_steamworks_FileInfo(id)
 	if not tonumber(id) then
 		return
 	end
@@ -43,14 +43,14 @@ function co_steamworks_FileInfo(id)
 end
 
 local function download_once(id)
-	local done, wait = co.newcb()
+	local done, wait = outfitter.co.newcb()
 	local finished = false
 	local timer_name = "outfitter_download_" .. id
 
 	timer.Create(timer_name, 180, 1, function()
 		if not finished then
 			finished = true
-			UIWarnDownloadFailures(id)
+			outfitter.UIWarnDownloadFailures(id)
 			done(nil, "download")
 		end
 	end)
@@ -63,22 +63,22 @@ local function download_once(id)
 		finished = true
 		timer.Remove(timer_name)
 
-		SafeRunHook("OutfitterDownloadUGCResult", id, path, handle)
+		outfitter.SafeRunHook("OutfitterDownloadUGCResult", id, path, handle)
 
 		if not path then
 			return done(nil, "download")
 		end
 
-		if not IsUGCFilePath(path) and file.Size(path, "MOD") <= 512 then
+		if not outfitter.IsUGCFilePath(path) and file.Size(path, "MOD") <= 512 then
 			return done(nil, "file-corrupt")
 		end
 
 		-- Steam closes its handle when this callback returns. Never yield while using it.
-		if handle and ShouldStripLuaFromDownloads() then
-			local rebuilt, err = RebuildNoLua(handle, id, false)
+		if handle and outfitter.ShouldStripLuaFromDownloads() then
+			local rebuilt = outfitter.RebuildNoLua(handle, id, false)
 
 			if not rebuilt then
-				dbg("Workshop rebuild failed", id, err)
+				outfitter.dbg("Workshop rebuild failed", id)
 
 				return done(nil, "gmarebuild")
 			end
@@ -87,7 +87,7 @@ local function download_once(id)
 				path = rebuilt
 			end
 		elseif handle then
-			pcall(AlreadyMounted, path, handle)
+			pcall(outfitter.AlreadyMounted, path, handle)
 		end
 
 		done(path)
@@ -96,7 +96,7 @@ local function download_once(id)
 	return wait()
 end
 
-DownloadUGC = co.worker(function(id)
+outfitter.DownloadUGC = outfitter.co.worker(function(id)
 	for attempt = 1, 5 do
 		local path, reason = download_once(id)
 
@@ -104,22 +104,25 @@ DownloadUGC = co.worker(function(id)
 			return path, reason
 		end
 
-		co.sleep(1 + math.random() * 3)
+		outfitter.co.sleep(1 + math.random() * 3)
 	end
 end)
 
 local fetched = {}
 local last_error, last_id
 
-function ResetWS(id)
+function outfitter.ResetWS(id)
 	id = tostring(id)
 	fetched[id] = nil
 	cache[id] = nil
-	_load_info_history[id] = nil
-	_rejected_requests[id] = nil
+	outfitter._load_info_history[id] = nil
+
+	if outfitter._rejected_requests then
+		outfitter._rejected_requests[id] = nil
+	end
 end
 
-function GetLastMountErr(id)
+function outfitter.GetLastMountErr(id)
 	if id == nil or last_id == tostring(id) then
 		return last_error
 	end
@@ -134,11 +137,11 @@ local function check_item(info, id, skip_size)
 		return "banned"
 	end
 
-	if IsParanoidMode() and os.time() - (info.created or 0) < 604800 then
+	if outfitter.IsParanoidMode() and os.time() - (info.created or 0) < 604800 then
 		return "new_addon"
 	end
 
-	if IsAddonNSFWBlocked(info, id) then
+	if outfitter.IsAddonNSFWBlocked(info, id) then
 		return "blocked title"
 	end
 
@@ -147,19 +150,19 @@ local function check_item(info, id, skip_size)
 	end
 
 	local size = tonumber(info.size) or 0
-	local limit = OutfitMaxSize()
+	local limit = outfitter.OutfitMaxSize()
 
 	if size <= 0 then
 		return "undownloadable"
 	end
 
-	if not skip_size and limit > 0 and size > limit + 1048576 and not IsTemporarilyAllowed(id) then
+	if not skip_size and limit > 0 and size > limit + 1048576 and not outfitter.IsTemporarilyAllowed(id) then
 		return "oversize"
 	end
 end
 
-local fetch = co.worker(function(id, skip_size)
-	local info = co_steamworks_FileInfo(id)
+local fetch = outfitter.co.worker(function(id, skip_size)
+	local info = outfitter.co_steamworks_FileInfo(id)
 	local reason = check_item(info, id, skip_size)
 
 	if reason then
@@ -170,7 +173,7 @@ local fetch = co.worker(function(id, skip_size)
 		return fetched[id]
 	end
 
-	local path, err = DownloadUGC(id)
+	local path, err = outfitter.DownloadUGC(id)
 
 	if path then
 		fetched[id] = path
@@ -179,7 +182,7 @@ local fetch = co.worker(function(id, skip_size)
 	return path, err
 end)
 
-function coFetchWS(id, skip_size)
+function outfitter.coFetchWS(id, skip_size)
 	id = tostring(id)
 
 	if not string.match(id, "^%d+$") then
@@ -192,49 +195,50 @@ function coFetchWS(id, skip_size)
 		last_error, last_id = err, id
 	end
 
-	_load_info_history[id] = { state = path and "ready" or "error", error = err, time = SysTime() }
+	outfitter._load_info_history[id] = { state = path and "ready" or "error", error = err, time = SysTime() }
 
 	return path, err
 end
 
-function FetchWS(id, callback)
-	if co.make(id, callback) then
+function outfitter.FetchWS(id, callback)
+	if outfitter.co.make(outfitter.FetchWS, id, callback) then
 		return
 	end
-	callback(coFetchWS(id))
+
+	callback(outfitter.coFetchWS(id))
 end
 
 -- Selection, autowear and remote players all inspect the same archive.
-function FetchOutfit(source)
-	if IsHTTPURL(source) then
-		return coFetchGMA(source)
+function outfitter.FetchOutfit(source)
+	if outfitter.IsHTTPURL(source) then
+		return outfitter.coFetchGMA(source)
 	end
 
-	SetUIFetching(source, true)
-	local path, err = coFetchWS(source)
-	SetUIFetching(source, false, err)
+	outfitter.SetUIFetching(source, true)
+	local path, err = outfitter.coFetchWS(source)
+	outfitter.SetUIFetching(source, false, err)
 
 	if not path then
 		return nil, err
 	end
 
-	local allowed, reason = GMABlacklist(path)
+	local allowed, reason = outfitter.GMABlacklist(path)
 
-	if not allowed and reason == "notgma" and TestLZMA(path) then
-		path, err = coDecompress(path)
+	if not allowed and reason == "notgma" and outfitter.TestLZMA(path) then
+		path, err = outfitter.coDecompress(path)
 
 		if not path then
 			return nil, err
 		end
 
-		allowed, reason = GMABlacklist(path)
+		allowed, reason = outfitter.GMABlacklist(path)
 	end
 
 	if not allowed then
 		return nil, reason
 	end
 
-	local models, extra = GMAPlayerModels(path)
+	local models, extra = outfitter.GMAPlayerModels(path)
 
 	if not models then
 		return nil, extra or "mdlparse"
@@ -243,8 +247,8 @@ function FetchOutfit(source)
 	return { path = path, models = models, extra = extra }
 end
 
-function MountOutfit(source, client, model, manifest)
-	local outfit, err = FetchOutfit(source)
+function outfitter.MountOutfit(source, client, _, manifest)
+	local outfit, err = outfitter.FetchOutfit(source)
 
 	if not outfit then
 		return nil, err
@@ -254,21 +258,24 @@ function MountOutfit(source, client, model, manifest)
 		return nil, "nomdls"
 	end
 
+	--[=[
+	local model = _
 	local extra = outfit.extra
 
 	if model and not extra.playermodels[model] and not extra.hands[model] then
-		RecordRejectedRequest(source, model, extra.potential[model] or extra.discards[model])
+		outfitter.RecordRejectedRequest(source, model, extra.potential[model] or extra.discards[model])
 	end
+	]=]
 
-	if tonumber(source) and ShouldMountChildren() then
-		local success, failure, detail = coMountWSChildren(source, manifest)
+	if tonumber(source) and outfitter.ShouldMountChildren() then
+		local success, failure, detail = outfitter.coMountWSChildren(source, manifest)
 
 		if not success then
-			coUIDependencyFailureMsg(client, source, failure, detail)
+			outfitter.coUIDependencyFailureMsg(client, source, failure, detail)
 		end
 	end
 
-	local ok, reason = coMountWS(outfit.path)
+	local ok, reason = outfitter.coMountWS(outfit.path)
 
 	if not ok then
 		return nil, reason or "mount"
@@ -277,10 +284,10 @@ function MountOutfit(source, client, model, manifest)
 	return true
 end
 
-function NeedWS(id, client, model, manifest)
-	if co.make(id, client, model, manifest) then
+function outfitter.NeedWS(id, client, model, manifest)
+	if outfitter.co.make(outfitter.NeedWS, id, client, model, manifest) then
 		return
 	end
 
-	return MountOutfit(id, client, model, manifest)
+	return outfitter.MountOutfit(id, client, model, manifest)
 end

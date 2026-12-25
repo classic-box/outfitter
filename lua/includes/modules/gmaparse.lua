@@ -8,29 +8,30 @@ local READ_AHEAD = 64 * 1024
 local GMA = {}
 local Meta = {
 	__index = GMA,
-	__tostring = function(self)
+
+	__tostring = function(_)
 		return "GMAD Parser"
 	end,
 }
 
 local function fill(self, need)
-	local avail = #self.buf - self.pos + 1
+	local available = #self.buf - self.pos + 1
 
-	if avail >= need then
+	if available >= need then
 		return true
 	end
 
-	local f = self.file
+	local handle = self.file
 	local parts = { string.sub(self.buf, self.pos) }
 	local next_offset = self.buf_offset + #self.buf
 
 	self.buf_offset = self.buf_offset + self.pos - 1
 	self.pos = 1
 
-	f:Seek(next_offset)
+	handle:Seek(next_offset)
 
-	while avail < need do
-		local data = f:Read(READ_AHEAD)
+	while available < need do
+		local data = handle:Read(READ_AHEAD)
 
 		if not data or data == "" then
 			self.buf = table.concat(parts)
@@ -39,7 +40,7 @@ local function fill(self, need)
 		end
 
 		table.insert(parts, data)
-		avail = avail + #data
+		available = available + #data
 	end
 
 	self.buf = table.concat(parts)
@@ -61,15 +62,15 @@ local function reposition(self, offset)
 	self.pos = 1
 end
 
-local function read_bytes(self, n)
-	if not fill(self, n) then
+local function read_bytes(self, count)
+	if not fill(self, count) then
 		return nil
 	end
 
 	local pos = self.pos
-	self.pos = pos + n
+	self.pos = pos + count
 
-	return string.sub(self.buf, pos, pos + n - 1)
+	return string.sub(self.buf, pos, pos + count - 1)
 end
 
 local function read_u8(self)
@@ -111,10 +112,10 @@ local function read_cstring(self)
 		end
 
 		if nul then
-			local str = string.sub(self.buf, self.pos, nul - 1)
+			local value = string.sub(self.buf, self.pos, nul - 1)
 			self.pos = nul + 1
 
-			return str
+			return value
 		end
 
 		local scanned = #self.buf - self.pos + 1
@@ -127,25 +128,25 @@ local function read_cstring(self)
 	end
 end
 
-function Parser(f, max_entry_size)
-	local owns_file = isstring(f)
+function Parser(handle, max_entry_size)
+	local owns_file = isstring(handle)
 
 	if owns_file then
-		f = file.Open(f, "rb", "GAME")
+		handle = file.Open(handle, "rb", "GAME")
 	end
 
-	if not f then
+	if not handle then
 		return nil, "nofile"
 	end
 
-	local origin = f:Tell()
+	local origin = handle:Tell()
 
 	local archive = setmetatable({
-		file = f,
+		file = handle,
 		tmp_entry = {},
 		max_entry_size = max_entry_size or MAX_ENTRY_SIZE,
 		_iOffset = 0,
-		buf = f:Read(READ_AHEAD) or "",
+		buf = handle:Read(READ_AHEAD) or "",
 		buf_offset = origin,
 		pos = 1,
 	}, Meta)
@@ -155,7 +156,7 @@ function Parser(f, max_entry_size)
 
 	if magic ~= "GMAD" or not version or version > MAX_VERSION then
 		if owns_file then
-			f:Close()
+			handle:Close()
 		end
 
 		return nil, magic == "GMAD" and version and "newformat" or "notgma"
@@ -175,8 +176,8 @@ function GMA:GetFile()
 end
 
 function GMA:Close()
-	local f = self.file
-	f:Close()
+	local handle = self.file
+	handle:Close()
 
 	self.file = false
 	self.buf = ""
@@ -201,52 +202,53 @@ function GMA:ParseHeader()
 
 	self.parsed_header = false
 
-	local steamid = read_bytes(self, 8)
+	local steam_id = read_bytes(self, 8)
 	local timestamp = read_bytes(self, 8)
 
-	if not (steamid and timestamp) then
+	if not (steam_id and timestamp) then
 		return self:_ParseFail("eof")
 	end
 
-	self.steamid = steamid
+	self.steamid = steam_id
 	self.timestamp = timestamp
 
-	local strcontent = {}
+	local required_content = {}
 
 	if self.version > 1 then
 		for i = 1, MAX_STRCONTENT + 1 do
-			local str = read_cstring(self)
+			local requirement = read_cstring(self)
 
-			if not str then
+			if not requirement then
 				return self:_ParseFail("eof")
 			end
 
-			if str == "" then
+			if requirement == "" then
 				break
 			end
 
 			if i > MAX_STRCONTENT then
 				return self:_ParseFail("too many required items")
 			end
-			table.insert(strcontent, str)
+
+			table.insert(required_content, requirement)
 		end
 	end
 
-	self.strcontent = strcontent
+	self.strcontent = required_content
 
 	local name = read_cstring(self)
-	local desc = read_cstring(self)
+	local description = read_cstring(self)
 	local author = read_cstring(self)
-	local addonver = read_bytes(self, 4)
+	local addon_version = read_bytes(self, 4)
 
-	if not (name and desc and author and addonver) then
+	if not (name and description and author and addon_version) then
 		return self:_ParseFail("eof")
 	end
 
 	self.name = name
-	self.desc = desc
+	self.desc = description
 	self.author = author
-	self.addonver = addonver
+	self.addonver = addon_version
 	self.file_enum = self.buf_offset + self.pos - 1
 	self.parsed_header = true
 
@@ -263,13 +265,13 @@ function GMA:EnumFiles(reset)
 
 	assert(not self.parsed_filelist)
 
-	local readtype = read_u32(self)
+	local file_number = read_u32(self)
 
-	if not readtype then
+	if not file_number then
 		return self:_ParseFail("eof")
 	end
 
-	if readtype == 0 then
+	if file_number == 0 then
 		self.fileblock = self.buf_offset + self.pos - 1
 
 		if self.fileblock + self._iOffset > self.file:Size() then
@@ -300,7 +302,7 @@ function GMA:EnumFiles(reset)
 	end
 
 	local entry = self.tmp_entry
-	entry.readtype = readtype
+	entry.readtype = file_number
 	entry.Name = name
 	entry.Size = size
 	entry.CRC = crc
@@ -318,33 +320,33 @@ function GMA:SeekToFileOffset(offset)
 		offset = offset.Offset
 	end
 
-	local f = self.file
-	local off = self.fileblock + offset
+	local handle = self.file
+	local absolute_offset = self.fileblock + offset
 	local size = self.size
 
 	if not size then
-		size = f:Size()
+		size = handle:Size()
 		self.size = size
 	end
 
-	if off > size then
-		print("offset too big", off - size)
+	if absolute_offset > size then
+		print("offset too big", absolute_offset - size)
 
 		return false
 	end
 
-	f:Seek(off)
+	handle:Seek(absolute_offset)
 
-	return f:Tell() == off
+	return handle:Tell() == absolute_offset
 end
 
 function GMA:ReadEntry(file_entry, fast)
 	local offset = file_entry.Offset
 	local size = file_entry.Size
 
-	local seekok = self:SeekToFileOffset(offset)
+	local seek_ok = self:SeekToFileOffset(offset)
 
-	if not seekok then
+	if not seek_ok then
 		return nil, "seekfail"
 	end
 

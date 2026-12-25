@@ -1,6 +1,4 @@
-module("outfitter", package.seeall)
-
-function ReadOutfitData(key)
+function outfitter.ReadOutfitData(key)
 	local data = util.GetPData("0", key)
 
 	if not data or data == "" or data == "nil" then
@@ -14,21 +12,18 @@ function ReadOutfitData(key)
 	end
 end
 
-function SaveOutfitData(key, value)
+function outfitter.SaveOutfitData(key, value)
 	util.SetPData("0", key, util.TableToJSON(value))
 end
 
-local blacklist_key = Tag .. "_blacklist"
-local crash_key = blacklist_key .. "ing2k"
-local crash_value = blacklist_key .. "ing2v"
-local crash_list = ReadOutfitData(blacklist_key) or {}
+local crash_list = outfitter.ReadOutfitData("outfitter_blacklist") or {}
 
-function GetCrashList()
+function outfitter.GetCrashList()
 	return crash_list
 end
 
-function DidCrash(key, value)
-	if IsUnsafe() or not AutoblacklistEnabled() then
+function outfitter.DidCrash(key, value)
+	if outfitter.IsUnsafe() or not outfitter.AutoblacklistEnabled() then
 		return false
 	end
 
@@ -38,38 +33,40 @@ function DidCrash(key, value)
 end
 
 -- A crash leaves a marker on disk. Consume it once on the next launch.
-function CRITICAL(key, value)
-	util.SetPData("0", crash_key, key or "")
+function outfitter.CRITICAL(key, value)
+	util.SetPData("0", "outfitter_blacklisting2k", key or "")
 
 	if key and key ~= "" then
-		util.SetPData("0", crash_value, value)
+		util.SetPData("0", "outfitter_blacklisting2v", value)
 	end
 end
 
-function InitCrashSys()
-	local key = util.GetPData("0", crash_key)
+function outfitter.InitCrashSys()
+	local key = util.GetPData("0", "outfitter_blacklisting2k")
 
 	if not key or key == "" then
 		return
 	end
 
-	local value = util.GetPData("0", crash_value, "")
-	CRITICAL(false)
+	local value = util.GetPData("0", "outfitter_blacklisting2v", "")
+	outfitter.CRITICAL(false)
 	local entries = crash_list[key] or {}
 	entries[value] = (tonumber(entries[value]) or 0) + 1
 	crash_list[key] = entries
-	SaveOutfitData(blacklist_key, crash_list)
-	SetFailsafe()
-	ErrorNoHalt(string.format("[Outfitter] Previous crash during %s on %q\n", key, value))
+	outfitter.SaveOutfitData("outfitter_blacklist", crash_list)
+	outfitter.SetFailsafe()
+	ErrorNoHalt("[Outfitter] " .. outfitter.L("outfitter_previous_crash", key, value) .. "\n")
 end
 
-concommand.Add(blacklist_key .. "_clear", function()
+concommand.Add("outfitter_blacklist_clear", function()
 	local count = table.Count(crash_list)
 	table.Empty(crash_list)
-	SaveOutfitData(blacklist_key, crash_list)
-	chat.AddText(L("outfitter_clearedblacklist", count))
-end, nil, "Clear the crash blacklist")
+	outfitter.SaveOutfitData("outfitter_blacklist", crash_list)
+	chat.AddText(outfitter.L("outfitter_clearedblacklist", count))
+end, nil, outfitter.L("outfitter_clrmdlblacklist"))
 
-concommand.Add(blacklist_key .. "_dump", function()
+--[=[
+concommand.Add("outfitter_blacklist_dump", function()
 	PrintTable(crash_list)
 end, nil, "Dump the crash blacklist")
+]=]

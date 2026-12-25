@@ -1,14 +1,12 @@
-module("outfitter", package.seeall)
-
 local MAX_FILES = 16384
 local MAX_UNPACKED = 512 * 1024 * 1024
 local mounted = {}
 
-function IsUGCFilePath(path)
+function outfitter.IsUGCFilePath(path)
 	return string.find(path, "^.:") ~= nil or string.find(path, "^[\\/]") ~= nil or string.find(path, "content[\\/]4000[\\/]") ~= nil
 end
 
-function LZMASize(path)
+function outfitter.LZMASize(path)
 	local handle = file.Open(path, "rb", "MOD")
 
 	if not handle then
@@ -45,8 +43,8 @@ function LZMASize(path)
 	return size
 end
 
-function TestLZMA(path)
-	local size, err = LZMASize(path)
+function outfitter.TestLZMA(path)
+	local size, err = outfitter.LZMASize(path)
 
 	return size ~= nil, err
 end
@@ -111,7 +109,7 @@ local function with_archive(path, inspect, supplied)
 	end
 
 	if not ok then
-		dbgn(2, "Archive inspection failed", path, result)
+		outfitter.dbgn(2, "Archive inspection failed", path, result)
 
 		return nil, "gma-parse"
 	end
@@ -154,10 +152,10 @@ local function check_archive(archive, entries)
 	return true, archive.name
 end
 
-function GMABlacklist(path)
+function outfitter.GMABlacklist(path)
 	local ok, detail = with_archive(path, check_archive)
 
-	if detail == "file" and IsUGCFilePath(path) then
+	if detail == "file" and outfitter.IsUGCFilePath(path) then
 		return true
 	end
 
@@ -174,16 +172,16 @@ local function paths_only(_, entries)
 	return paths
 end
 
-function GMAFiles(path, handle)
+function outfitter.GMAFiles(path, handle)
 	return with_archive(path, paths_only, handle)
 end
 
-function AlreadyMounted(path, handle)
+function outfitter.AlreadyMounted(path, handle)
 	if mounted[path] then
 		return mounted[path]
 	end
 
-	local paths, err = GMAFiles(path, handle)
+	local paths, err = outfitter.GMAFiles(path, handle)
 
 	if not paths then
 		return nil, err
@@ -204,9 +202,9 @@ function AlreadyMounted(path, handle)
 	return paths
 end
 
-function MountGMA(path, mode)
+function outfitter.MountGMA(path, mode)
 	if mode ~= "force" then
-		local paths = AlreadyMounted(path)
+		local paths = outfitter.AlreadyMounted(path)
 
 		if paths then
 			return true, paths
@@ -222,15 +220,15 @@ function MountGMA(path, mode)
 	return ok, files
 end
 
-function MountWS(path)
-	if DidCrash("mountws", path) then
+function outfitter.MountWS(path)
+	if outfitter.DidCrash("mountws", path) then
 		return nil, "crashed"
 	end
 
 	local started = SysTime()
-	CRITICAL("mountws", path)
-	local success, ok, files = pcall(MountGMA, path)
-	CRITICAL(false)
+	outfitter.CRITICAL("mountws", path)
+	local success, ok, files = pcall(outfitter.MountGMA, path)
+	outfitter.CRITICAL(false)
 
 	if not success then
 		return nil, ok
@@ -239,17 +237,17 @@ function MountWS(path)
 	return ok, files, SysTime() - started
 end
 
-coMountWS = co.cached_worker(function(path)
-	UIMounting(true)
-	co.sleep(0.3)
-	local ok, files, elapsed = MountWS(path)
-	UIMounting(false)
-	co.sleep(math.Clamp((elapsed or 0) * 2.4, 0.2, 2))
+outfitter.coMountWS = outfitter.co.cached_worker(function(path)
+	outfitter.UIMounting(true)
+	outfitter.co.sleep(0.3)
+	local ok, files, elapsed = outfitter.MountWS(path)
+	outfitter.UIMounting(false)
+	outfitter.co.sleep(math.Clamp((elapsed or 0) * 2.4, 0.2, 2))
 
 	return ok, files
 end)
 
-function RebuildNoLua(handle, id, can_yield)
+function outfitter.RebuildNoLua(handle, id, can_yield)
 	local pending = 0
 
 	local function collect(size)
@@ -263,12 +261,12 @@ function RebuildNoLua(handle, id, can_yield)
 		collectgarbage("step", 1000)
 
 		if can_yield then
-			co.waittick()
+			outfitter.co.waittick()
 		end
 	end
 
 	handle:Seek(0)
-	local ok, path, err = xpcall(gma.rebuild_nolua, debug.traceback, handle, id, false, collect)
+	local ok, path, err = pcall(outfitter.gma.rebuild_nolua, handle, id, false, collect)
 
 	if not ok then
 		return nil, path
@@ -277,7 +275,7 @@ function RebuildNoLua(handle, id, can_yield)
 	return path, err
 end
 
-gma.rebuild_nolua_cache_purge()
+outfitter.gma.rebuild_nolua_cache_purge()
 
 local categories = {
 	{ "arms", "/c_arms", "/c_hands", "arms.", "hands." },
@@ -287,7 +285,7 @@ local categories = {
 	{ "prop", "/weapons/", "/prop_", "/props_" },
 }
 
-function CategorizeBadModelPath(path)
+function outfitter.CategorizeBadModelPath(path)
 	for _, group in ipairs(categories) do
 		for i = 2, #group do
 			if string.find(path, group[i], 1, true) then
@@ -320,7 +318,7 @@ local function index_models(entries)
 	return models, vertices, companions, physics
 end
 
-function GMAParseModels(archive)
+function outfitter.GMAParseModels(archive)
 	local entries, err = list_files(archive)
 
 	if not entries then
@@ -330,7 +328,7 @@ function GMAParseModels(archive)
 	return index_models(entries)
 end
 
-function FileListParseModels(files)
+function outfitter.FileListParseModels(files)
 	local entries = {}
 
 	for i, path in ipairs(files) do
@@ -340,7 +338,7 @@ function FileListParseModels(files)
 	return index_models(entries)
 end
 
-function CheckPHY(archive, physics, base)
+function outfitter.CheckPHY(archive, physics, base)
 	local data = physics[string.lower(base)]
 
 	if not istable(data) then
@@ -354,7 +352,7 @@ function CheckPHY(archive, physics, base)
 	return true
 end
 
-function CheckVVD(archive, vertices, base)
+function outfitter.CheckVVD(archive, vertices, base)
 	local path = string.lower(base) .. ".vvd"
 	local offset = vertices[path]
 
@@ -366,9 +364,9 @@ function CheckVVD(archive, vertices, base)
 		return nil, "seekfail"
 	end
 
-	local ok, err = ValidateVVDVerts(archive and archive:GetFile() or path)
+	local ok, err = outfitter.ValidateVVDVerts(archive and archive:GetFile() or path)
 
-	if not ok and err ~= "file missing" and not IsUnsafe() and DrawingDecals() then
+	if not ok and err ~= "file missing" and not outfitter.IsUnsafe() and outfitter.DrawingDecals() then
 		return false, err
 	end
 
@@ -383,7 +381,7 @@ local function inspect_models(archive, entries)
 	for _, entry in ipairs(models) do
 		local path = entry.Name
 		local base = string.lower(string.sub(path, 1, -5))
-		entry.category = CategorizeBadModelPath(string.lower(path))
+		entry.category = outfitter.CategorizeBadModelPath(string.lower(path))
 
 		if archive and not archive:SeekToFileOffset(entry) then
 			return nil, "seekfail"
@@ -394,10 +392,10 @@ local function inspect_models(archive, entries)
 
 		if handle then
 			local ok
-			ok, playable, hands, entry.error_player, entry.error_hands = pcall(InspectOutfitModel, handle, entry.Size, physics[base])
+			ok, playable, hands, entry.error_player, entry.error_hands = pcall(outfitter.InspectOutfitModel, handle, entry.Size, physics[base])
 
 			if not ok then
-				dbgn(2, "Invalid model", path, playable)
+				outfitter.dbgn(2, "Invalid model", path, playable)
 				playable = false
 				entry.discard = "MDLIsPlayermodel"
 			end
@@ -410,14 +408,14 @@ local function inspect_models(archive, entries)
 		end
 
 		if archive and physics[base] then
-			entry.phy_ok = CheckPHY(archive, physics, base)
+			entry.phy_ok = outfitter.CheckPHY(archive, physics, base)
 
 			if not entry.phy_ok then
 				entry.discard = "phy"
 			end
 		end
 
-		entry.vvd_ok, entry.error_vvd = CheckVVD(archive, vertices, base)
+		entry.vvd_ok, entry.error_vvd = outfitter.CheckVVD(archive, vertices, base)
 
 		if not entry.vvd_ok then
 			entry.discard = "vvd"
@@ -433,7 +431,7 @@ local function inspect_models(archive, entries)
 		elseif entry.category or entry.error_player == "nobones" then
 			entry.discard = true
 			extra.discards[path] = entry
-		elseif IsUnsafe() then
+		elseif outfitter.IsUnsafe() then
 			extra.playermodels[path] = entry
 			list[#list + 1] = entry
 		else
@@ -444,8 +442,8 @@ local function inspect_models(archive, entries)
 	return list, extra
 end
 
-function GetGMAFiles(path)
-	local ok, files = MountWS(path)
+function outfitter.GetGMAFiles(path)
+	local ok, files = outfitter.MountWS(path)
 
 	if ok then
 		return files
@@ -454,15 +452,15 @@ function GetGMAFiles(path)
 	return nil, files
 end
 
-function GMAPlayerModels(path)
+function outfitter.GMAPlayerModels(path)
 	local models, detail = with_archive(path, inspect_models)
 
-	if detail ~= "file" or not IsUGCFilePath(path) then
+	if detail ~= "file" or not outfitter.IsUGCFilePath(path) then
 		return models, detail
 	end
 
 	-- Absolute Workshop paths can only be read during the Steam callback.
-	local files, err = GetGMAFiles(path)
+	local files, err = outfitter.GetGMAFiles(path)
 
 	if not files then
 		return nil, err

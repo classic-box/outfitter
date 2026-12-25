@@ -1,81 +1,78 @@
-module("outfitter", package.seeall)
-
 local Player = FindMetaTable("Player")
 
-local function enforce_ragdoll(rag)
-	local model = rag.enforce_model
+local function enforce_ragdoll(ragdoll)
+	local model = ragdoll.enforce_model
 
 	if model then
-		rag:InvalidateBoneCache()
+		ragdoll:InvalidateBoneCache()
 
-		rag:SetModel(model)
-		rag:InvalidateBoneCache()
+		ragdoll:SetModel(model)
+		ragdoll:InvalidateBoneCache()
 	end
 end
 
 local ragdolls = {}
 
-function ThinkEnforce_DeathRagdoll()
-	for rag, count in next, ragdolls do
-		if rag:IsValid() and count > 0 then
-			ragdolls[rag] = count - 1
-			enforce_ragdoll(rag)
+function outfitter.ThinkEnforce_DeathRagdoll()
+	for ragdoll, count in next, ragdolls do
+		if ragdoll:IsValid() and count > 0 then
+			ragdolls[ragdoll] = count - 1
+			enforce_ragdoll(ragdoll)
 		else
-			ragdolls[rag] = nil
+			ragdolls[ragdoll] = nil
 		end
 	end
 end
 
-function DeathRagdoll_RenderOverride(rag)
-	if rag.enforce_model then
-		rag:SetModel(rag.enforce_model)
+function outfitter.DeathRagdoll_RenderOverride(ragdoll)
+	if ragdoll.enforce_model then
+		ragdoll:SetModel(ragdoll.enforce_model)
 
-		if ragdolls[rag] then
-			rag:InvalidateBoneCache()
+		if ragdolls[ragdoll] then
+			ragdoll:InvalidateBoneCache()
 		end
 	end
-	rag:DrawModel()
+
+	ragdoll:DrawModel()
 end
 
-local cache = {}
+local ragdoll_cache = {}
 
 local function bad_ragdoll(model)
-	local cached = cache[model]
+	local cached = ragdoll_cache[model]
 
 	if cached ~= nil then
 		return cached
 	end
 
-	cache[model] = false
+	ragdoll_cache[model] = false
 
 	local size = file.Size(string.gsub(model, "%.mdl$", ".phy"), "GAME")
 
 	cached = size and size > 100000 or false
-	cache[model] = cached
+	ragdoll_cache[model] = cached
 
 	return cached
 end
 
-function OnDeathRagdollCreated(rag, client)
+function outfitter.OnDeathRagdollCreated(ragdoll, client)
 	local model = client:GetEnforceModel()
 
 	if not model then
 		return
 	end
 
-	if bad_ragdoll(model) then
-		dbgn(2, "Bad ragdoll", model)
+	if bad_ragdoll(model) and not outfitter.IsUnsafe() then
+		outfitter.dbgn(2, "Bad ragdoll", model)
 
-		if not IsUnsafe() then
-			return
-		end
+		return
 	end
 
-	rag.enforce_model = model
-	ragdolls[rag] = 8
-	enforce_ragdoll(rag)
+	ragdoll.enforce_model = model
+	ragdolls[ragdoll] = 8
+	enforce_ragdoll(ragdoll)
 
-	rag.RenderOverride = DeathRagdoll_RenderOverride
+	ragdoll.RenderOverride = outfitter.DeathRagdoll_RenderOverride
 end
 
 local function enforce(client)
@@ -87,7 +84,7 @@ end
 
 local enforce_models = {}
 
-function ThinkEnforce()
+function outfitter.ThinkEnforce()
 	for client, count in next, enforce_models do
 		if client:IsValid() and count > 0 then
 			enforce_models[client] = count - 1
@@ -99,7 +96,7 @@ function ThinkEnforce()
 end
 
 -- Keep applying the model briefly while the server and gamemode finish spawning the player.
-function StartEnforcing(client)
+function outfitter.StartEnforcing(client)
 	enforce_models[client] = 34
 	enforce(client)
 end
@@ -116,8 +113,8 @@ local function remember_server_model(client)
 	end
 end
 
-function Player.EnforceModel(client, model, nocheck)
-	dbg("EnforceModel", client, model or "UNENFORCE")
+function Player.EnforceModel(client, model, skip_validation)
+	outfitter.dbg("EnforceModel", client, model or "UNENFORCE")
 
 	if not model then
 		if client.original_model then
@@ -127,15 +124,15 @@ function Player.EnforceModel(client, model, nocheck)
 
 		client.enforce_model = nil
 
-		-- need to fullupdate or it doesn't reset either
+		-- Reset predicted animations when the server model is restored.
 		if client == LocalPlayer() then
-			FixLocalPlayerAnimations(true)
+			outfitter.FixLocalPlayerAnimations(true)
 		end
 
 		return true
 	end
 
-	if not nocheck and not HasMDL(model) then
+	if not skip_validation and not outfitter.HasMDL(model) then
 		return false, "invalid"
 	end
 
@@ -143,13 +140,13 @@ function Player.EnforceModel(client, model, nocheck)
 	remember_server_model(client)
 	client.enforce_model = model
 
-	StartEnforcing(client)
+	outfitter.StartEnforcing(client)
 
 	if client == LocalPlayer() and changed then
-		LazyFullupdate(model)
+		outfitter.LazyFullupdate(model)
 
-		if client:GetNWBool("IsListenServerHost", false) then
-			FixLocalPlayerAnimations(true)
+		if client:IsListenServerHost() then
+			outfitter.FixLocalPlayerAnimations(true)
 		end
 	end
 
@@ -160,13 +157,13 @@ function Player.GetEnforceModel(client)
 	return client.enforce_model
 end
 
-function OnPlayerInPVS(client)
+function outfitter.OnPlayerInPVS(client)
 	if not client.enforce_model then
 		return
 	end
 
 	remember_server_model(client)
-	StartEnforcing(client)
+	outfitter.StartEnforcing(client)
 end
 
 -- Prediction can restore the server model in either player callback.
@@ -182,12 +179,12 @@ local function enforce_local(client)
 	recursing = false
 end
 
-hook.Add("PlayerPostThink", Tag, enforce_local)
-hook.Add("PlayerTick", Tag, enforce_local)
+hook.Add("PlayerPostThink", "outfitter", enforce_local)
+hook.Add("PlayerTick", "outfitter", enforce_local)
 
 local pending_model, last_model
 
-function ThinkFullupdate()
+function outfitter.ThinkFullupdate()
 	local client = LocalPlayer()
 
 	if not IsValid(client) then
@@ -196,7 +193,7 @@ function ThinkFullupdate()
 
 	if pending_model and util.IsValidModel(pending_model) then
 		pending_model = nil
-		FixLocalPlayerAnimations(true)
+		outfitter.FixLocalPlayerAnimations(true)
 	end
 
 	local model = client:GetModel()
@@ -210,85 +207,84 @@ function ThinkFullupdate()
 	end
 end
 
-function LazyFullupdate(model)
+function outfitter.LazyFullupdate(model)
 	pending_model = model
 end
 
 local elapsed = 0
 
-function GetElapsedInteractive()
+function outfitter.GetElapsedInteractive()
 	return elapsed
 end
 
 local function elapsed_think()
-	local ft = FrameTime()
-	ft = ft > 0.3 and 0.3 or ft
-	elapsed = elapsed + ft
+	local frame_time = FrameTime()
+	frame_time = frame_time > 0.3 and 0.3 or frame_time
+	elapsed = elapsed + frame_time
 end
 
 local function think()
-	ThinkEnforce()
-	ThinkEnforce_DeathRagdoll()
-	ThinkFullupdate()
+	outfitter.ThinkEnforce()
+	outfitter.ThinkEnforce_DeathRagdoll()
+	outfitter.ThinkFullupdate()
 	elapsed_think()
 end
 
-hook.Add("Think", Tag, think)
+hook.Add("Think", "outfitter", think)
 
 do
-	local HANDS_TIMER = Tag .. "_handshack"
-
 	local function refresh_hands()
-		local h = LocalPlayer():GetHands()
+		local hands = LocalPlayer():GetHands()
 
-		if not h or not h:IsValid() then
+		if not hands or not hands:IsValid() then
 			return
 		end
 
-		local m = h:GetModel()
+		local model = hands:GetModel()
 
-		if not m then
+		if not model then
 			return
 		end
-		h:SetModel(m)
+
+		hands:SetModel(model)
 	end
 
 	local original_hands, hand_model
 
-	local function pre_draw_player_hands(ent)
+	local function pre_draw_player_hands(hands)
 		if not hand_model then
 			if original_hands then
-				ent:SetModel(original_hands)
+				hands:SetModel(original_hands)
 			end
 
 			original_hands = nil
-			hook.Remove("PreDrawPlayerHands", Tag)
+			hook.Remove("PreDrawPlayerHands", "outfitter")
 
 			return
 		end
 
-		local current = ent:GetModel()
+		local current = hands:GetModel()
 
 		if current ~= hand_model then
 			original_hands = original_hands or current
-			ent:SetModel(hand_model)
+			hands:SetModel(hand_model)
 		end
 	end
 
-	function EnforceHands(model, skin, bodygroup)
+	function outfitter.EnforceHands(model, skin, bodygroup)
 		hand_model = model
 
-		local t = { mdl = model, skin = skin, bodygroup = bodygroup }
-		LocalPlayer().outfitter_hands = t
+		local hands = { mdl = model, skin = skin, bodygroup = bodygroup }
+		LocalPlayer().outfitter_hands = hands
 
 		if hand_model then
-			if not timer.Exists(HANDS_TIMER) then
-				timer.Create(HANDS_TIMER, 5, 0, refresh_hands)
+			if not timer.Exists("outfitter_handshack") then
+				timer.Create("outfitter_handshack", 5, 0, refresh_hands)
 			end
 
-			hook.Add("PreDrawPlayerHands", Tag, pre_draw_player_hands)
+			hook.Add("PreDrawPlayerHands", "outfitter", pre_draw_player_hands)
 		else
-			timer.Remove(HANDS_TIMER)
+			timer.Remove("outfitter_handshack")
 		end
 	end
 end

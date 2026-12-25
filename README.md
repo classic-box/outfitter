@@ -10,10 +10,10 @@ Install matching versions on the server and clients. The server can require the 
 
 ## Wearing an outfit
 
-1. Open Outfitter from the context menu or run `outfitter_open`. Paste a Workshop link or ID, or use **Open Workshop**.
+1. Open Outfitter from the context menu or run `outfitter_open`. Paste a Workshop link or ID, or use **Open workshop page**.
 2. Review dependencies if the item has any. Pick a model to preview it. Right-click a model for its path, textures, and other details. Red rows explain why a model was rejected.
 3. Click **Submit** to share the outfit. Other players' download and visibility settings determine who sees it. The skin and bodygroup controls follow the model you preview, including selections from History.
-4. Save the outfit with the persistence button to restore it on join. Use **Cancel** to take it off. Saving with no outfit clears the saved choice.
+4. Click **Save current outfit** to restore it on join. Use **Remove outfit** to take it off. Saving with no outfit clears the saved choice.
 
 Chat commands include `!outfit <id>`, `!outfit <model number>`, `!outfit send`, `!outfit save` and `!outfit cancel`. Use `!outfitter <search terms>` to search the Workshop. See [PAC3 integration](doc/pac3_part.md) for using a saved outfit in a PAC3 part.
 
@@ -51,22 +51,15 @@ To share a compressed GMA, put it in `garrysmod/data` and run `outfitter_compres
 | `outfitter_failsafe` | `0` | Ticked automatically if crash detected after applying outfit |
 | `outfitter_maxsize` | `70` | Max download size (MB) for an outfit + selected dependencies |
 | `outfitter_gui_focusdim` | `0` | Dim GUI when mouse leaves the window |
-| `outfitter_debug_cefcheck` | `1` | Use the Steam overlay when the embedded browser is unsupported |
 | `outfitter_player_menu` | `1` | Show a menu item on each player to open their outfit workshop page |
 | `outfitter_disable_decompress_helper` | `1` | Disable external decompression helper |
-| `outfitter_dbg` | `0` | Print debug info to console |
-| `outfitter_dbg_tosv` | `0` | Send debug messages to server console |
-| `outfitter_dbg_test_noserver` | `0` | `1` = ignore outfits the server networks for you (old behaviour, see [Outfits set by the server](#outfits-set-by-the-server)) |
 
 ### Server
 
 | ConVar | Default | Flags | Description |
 |--------|---------|-------|-------------|
-| `_outfitter_version` | `0.13.20260801` | `FCVAR_NOTIFY` | Outfitter version number |
 | `outfitter_workshop_enabled` | `0` | `FCVAR_ARCHIVE` | Require Workshop item `3847537889` on connecting clients |
 | `outfitter_sv_distance` | `1` | `FCVAR_REPLICATED, FCVAR_ARCHIVE, FCVAR_NOTIFY` | Server-side distance check suggestion |
-| `outfitter_dbg` | `1` | | Server debug level |
-| `outfitter_dbg_tosv` | `0` | | Debug messages to server console |
 
 ### Commands
 
@@ -76,20 +69,15 @@ To share a compressed GMA, put it in `garrysmod/data` and run `outfitter_compres
 | `outfitter_open` | Open the outfit selection GUI |
 | `outfitter_about` | Open about/credits dialog |
 | `outfitter_blacklist_clear` | Clear the crash blacklist |
-| `outfitter_blacklist_dump` | Dump the crash blacklist |
 | `outfitter_bodygroups_list` | List bodygroups for current/specified model |
 | `outfitter_bodygroups_set` | Set bodygroups (e.g. `HeadAttachment=0,Backpack=2`) |
 | `outfitter_skin_set` | Set skin number |
 | `outfitter_compress` | Make a compressed copy of a .gma in `garrysmod/data` for [sharing it by URL](#http-url-feature) |
 | `outfitter_camera_toggle` | Toggle thirdperson camera |
-| `outfitter_testmode` | (Admin) Spawn bots with test outfits |
-| `outfitter_status` | Show per-player download and visibility status locally, or networked outfits in the server console |
-| `outfitter_dump` | `outfitter_status` with per-player details (original model, skin, bodygroups, load state), plus the crash blacklist, autowear, blocklist and history |
-
 
 ### Outfits set by the server
 
-The local client also wears outfits sent by `outfitter.SHNetworkOutfit`. It ignores echoes of submissions it made in the last 30 seconds. Set `outfitter_dbg_test_noserver 1` or return `false` from the client hook `OutfitterFromServer` to keep local control.
+The local client also wears outfits sent by `outfitter.SHNetworkOutfit`. It ignores echoes of submissions it made in the last 30 seconds. Return `false` from the client hook `OutfitterFromServer` to keep local control.
 
 See [developer notes](DEVELOPERS.md) for APIs, testing and upstream integration. Report fork-specific problems to [classic-box](https://github.com/classic-box/outfitter/issues). Include the Workshop ID and relevant console output. Remove private URLs or tokens from diagnostics before sharing them.
 

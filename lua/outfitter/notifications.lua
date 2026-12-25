@@ -1,53 +1,54 @@
-module("outfitter", package.seeall)
-
-local GENERIC = "ui/buttonclick.wav"
-
+local CLICK_SOUND = "ui/buttonclick.wav"
 local NO_UI = OUTFITTER_NO_UI
 
-function SOUND(s, force)
-	if NO_UI or (not force and not CanPlaySounds()) then
+function outfitter.SOUND(sound_path, force)
+	if NO_UI or (not force and not outfitter.CanPlaySounds()) then
 		return
 	end
-	surface.PlaySound(s)
+
+	surface.PlaySound(sound_path)
 end
 
 local mounting
 local overlay_until = 0
 
-hook.Add("DrawOverlay", Tag, function()
+hook.Add("DrawOverlay", "outfitter", function()
 	if not mounting and RealTime() >= overlay_until then
 		return
 	end
 
-	local sw, sh = ScrW(), ScrH()
+	local screen_width, screen_height = ScrW(), ScrH()
+
 	surface.SetTextColor(255, 255, 255, 255)
 	surface.SetFont("closecaption_normal")
 	surface.SetDrawColor(90, 90, 90, 200)
-	local txt = L("dupes.loading")
-	local tw, th = surface.GetTextSize(txt)
-	local bw, bh = tw + 24 * 2, th + 8 * 2
-	local bx, by = sw * 0.5 - bw * 0.5, sh * 0.2 - bh * 0.9
-	local tx, ty = bx + bw * 0.5 - tw * 0.5, by + bh * 0.5 - th * 0.5
 
-	surface.DrawRect(bx, by, bw, bh)
+	local text = outfitter.L("outfitter_mounting")
+	local text_width, text_height = surface.GetTextSize(text)
+	local box_width, box_height = text_width + 24 * 2, text_height + 8 * 2
+	local box_x, box_y = screen_width * 0.5 - box_width * 0.5, screen_height * 0.2 - box_height * 0.9
+	local text_x, text_y = box_x + box_width * 0.5 - text_width * 0.5, box_y + box_height * 0.5 - text_height * 0.5
+
+	surface.DrawRect(box_x, box_y, box_width, box_height)
 	surface.SetDrawColor(255, 120, 120, 200)
-	surface.DrawOutlinedRect(bx, by, bw, bh)
+	surface.DrawOutlinedRect(box_x, box_y, box_width, box_height)
 	surface.SetDrawColor(255, 0, 0, 200)
-	surface.DrawOutlinedRect(bx - 1, by - 1, bw + 2, bh + 2)
-	surface.DrawOutlinedRect(bx - 3, by - 3, bw + 6, bh + 6)
-	surface.SetTextPos(tx, ty)
-	surface.DrawText(txt)
+	surface.DrawOutlinedRect(box_x - 1, box_y - 1, box_width + 2, box_height + 2)
+	surface.DrawOutlinedRect(box_x - 3, box_y - 3, box_width + 6, box_height + 6)
+	surface.SetTextPos(text_x, text_y)
+	surface.DrawText(text)
 end)
 
-function UIMounting(yes)
-	dbg("UIMounting", yes)
+function outfitter.UIMounting(active)
+	outfitter.dbg("UIMounting", active)
 
-	if yes then
+	if active then
 		if mounting then
 			return
 		end
-		notification.AddProgress(Tag, L("outfitter_lagwarn"))
-		SOUND(GENERIC)
+
+		notification.AddProgress("outfitter", outfitter.L("outfitter_lagwarn"))
+		outfitter.SOUND(CLICK_SOUND)
 	else
 		if not mounting then
 			return
@@ -59,31 +60,32 @@ function UIMounting(yes)
 				return
 			end
 
-			notification.Kill(Tag)
+			notification.Kill("outfitter")
 		end)
-		notification.AddProgress(Tag, L("outfitter_mounted"))
-		SOUND("garrysmod/content_downloaded.wav")
+
+		notification.AddProgress("outfitter", outfitter.L("outfitter_mounted"))
+		outfitter.SOUND("garrysmod/content_downloaded.wav")
 	end
 
-	mounting = yes
+	mounting = active
 end
 
-function UIFullupdate()
-	notification.AddLegacy(L("outfitter_refplystate"), NOTIFY_ERROR, 4)
-	SOUND("items/cart_explode_trigger.wav")
+function outfitter.UIFullupdate()
+	notification.AddLegacy(outfitter.L("outfitter_refplystate"), NOTIFY_ERROR, 4)
+	outfitter.SOUND("items/cart_explode_trigger.wav")
 end
 
-function UIOnEnforce(client)
-	if CanPlaySounds() then
+function outfitter.UIOnEnforce(client)
+	if outfitter.CanPlaySounds() then
 		client:EmitSound("items/powerup_pickup_agility.wav")
 	end
 end
 
 local fetch_status = {}
 
-function SetUIFetching(source, active, error_code, force)
+function outfitter.SetUIFetching(source, active, error_code, force)
 	local key = tostring(source)
-	local id = Tag .. key
+	local id = "outfitter" .. key
 	local progress = fetch_status[key]
 
 	if active then
@@ -93,23 +95,23 @@ function SetUIFetching(source, active, error_code, force)
 			return
 		end
 
-		progress = { title = key, count = 1, notify = force or CanDownloadNotification() }
+		progress = { title = key, count = 1, notify = force or outfitter.CanDownloadNotification() }
 		fetch_status[key] = progress
-		SOUND("ui/hint.wav")
+		outfitter.SOUND("ui/hint.wav")
 
 		if not progress.notify then
 			return
 		end
 
-		notification.AddProgress(id, L("outfitter_downloadingnotif", key))
+		notification.AddProgress(id, outfitter.L("outfitter_downloadingnotif", key))
 
 		if tonumber(source) then
-			co(function()
-				local info = co_steamworks_FileInfo(key)
+			outfitter.co(function()
+				local info = outfitter.co_steamworks_FileInfo(key)
 
 				if info and info.title and fetch_status[key] == progress then
 					progress.title = info.title
-					notification.AddProgress(id, L("outfitter_downloadbrack", info.title))
+					notification.AddProgress(id, outfitter.L("outfitter_downloadbrack", info.title))
 				end
 			end)
 		end
@@ -133,7 +135,7 @@ function SetUIFetching(source, active, error_code, force)
 		return
 	end
 
-	local result = error_code and ExplainErrorCode(error_code, key) or L("outfitter_finished")
+	local result = error_code and outfitter.ExplainErrorCode(error_code, key) or outfitter.L("outfitter_finished")
 	notification.AddProgress(id, progress.title .. " (" .. tostring(result) .. ")")
 	timer.Simple(error_code and 4 or 1.5, function()
 		if not fetch_status[key] then
@@ -144,14 +146,14 @@ end
 
 local next_error = 0
 
-function UIError(...)
-	dbgn(2, ...)
-	local t = { Color(200, 50, 10), "[Outfitter ERROR] ", color_white, ... }
+function outfitter.UIError(...)
+	outfitter.dbgn(2, ...)
+	local chat_args = { Color(200, 50, 10), "[Outfitter] ", color_white, ... }
 	local now = RealTime()
 
 	if next_error < now then
 		next_error = now + 1
-		SOUND("common/warning.wav")
+		outfitter.SOUND("common/warning.wav")
 	end
 
 	local parts = {}
@@ -160,74 +162,75 @@ function UIError(...)
 		parts[i] = tostring(select(i, ...))
 	end
 
-	local str = table.concat(parts, " ")
+	local message = table.concat(parts, " ")
 
-	notification.AddLegacy(str, NOTIFY_ERROR, 4)
-	chat.AddText(unpack(t))
+	notification.AddLegacy(message, NOTIFY_ERROR, 4)
+	chat.AddText(unpack(chat_args))
 end
 
 local next_message = 0
 
-function UIMsg(...)
-	local t = { Color(50, 200, 10), "[Outfitter] ", color_white, ... }
+function outfitter.UIMsg(...)
+	local chat_args = { Color(50, 200, 10), "[Outfitter] ", color_white, ... }
 	local now = RealTime()
 
 	if next_message < now then
 		next_message = now + 1
-		SOUND("weapons/grenade/tick1.wav")
+		outfitter.SOUND("weapons/grenade/tick1.wav")
 	end
-	chat.AddText(unpack(t))
+
+	chat.AddText(unpack(chat_args))
 end
 
 local oversized = {}
 
-function coUIOversizeMsg(client, workshop_id)
+function outfitter.coUIOversizeMsg(client, workshop_id)
 	if oversized[workshop_id] then
 		return
 	end
 
 	oversized[workshop_id] = true
 
-	local file_info = tonumber(workshop_id) and co_steamworks_FileInfo(workshop_id)
+	local file_info = tonumber(workshop_id) and outfitter.co_steamworks_FileInfo(workshop_id)
 
-	local maxsz = NiceLimitSize(OutfitMaxSize())
-	local szstr = ""
+	local limit = outfitter.NiceLimitSize(outfitter.OutfitMaxSize())
+	local size = ""
 
-	if file_info and istable(file_info) and file_info.size then
-		szstr = string.format("(%s) ", string.NiceSize(file_info.size or 0))
+	if istable(file_info) and file_info.size then
+		size = string.format(" (%s)", outfitter.NiceSize(file_info.size))
 	end
 
-	UIMsg(L("outfitter_plyoutfitwarn", IsValid(client) and client:Nick() or tostring(client), szstr, maxsz))
+	outfitter.UIMsg(outfitter.L("outfitter_plyoutfitwarn", IsValid(client) and client:Nick() or tostring(client), size, limit))
 end
 
--- once per addon: whose outfit was blocked and which blocklist term / rating did it
-local blocked_msgs = {}
+-- Report each blocked addon once, even if several players wear it.
+local blocked_notifications = {}
 
-function coUIBlockedMsg(client, workshop_id)
+function outfitter.coUIBlockedMsg(client, workshop_id)
 	workshop_id = tostring(workshop_id)
 
-	if blocked_msgs[workshop_id] then
+	if blocked_notifications[workshop_id] then
 		return
 	end
 
-	blocked_msgs[workshop_id] = true
+	blocked_notifications[workshop_id] = true
 
-	local file_info = tonumber(workshop_id) and co_steamworks_FileInfo(workshop_id)
-	local reason = istable(file_info) and IsAddonNSFWBlocked(file_info, workshop_id)
+	local file_info = tonumber(workshop_id) and outfitter.co_steamworks_FileInfo(workshop_id)
+	local reason = istable(file_info) and outfitter.IsAddonNSFWBlocked(file_info, workshop_id)
 
 	if not reason then
-		reason = ExplainErrorCode("blocked title", workshop_id)
+		reason = outfitter.ExplainErrorCode("blocked title", workshop_id)
 	end
 
 	local title = istable(file_info) and isstring(file_info.title) and file_info.title or workshop_id
 
-	UIMsg(L("outfitter_blockedmsg", IsValid(client) and client:Nick() or tostring(client), title, reason))
+	outfitter.UIMsg(outfitter.L("outfitter_blockedmsg", IsValid(client) and client:Nick() or tostring(client), title, reason))
 end
 
 local dependency_failures = {}
 
-function coUIDependencyFailureMsg(client, workshop_id, err, err2)
-	local key = table.concat({ tostring(client), tostring(workshop_id), tostring(err), tostring(err2) }, "|")
+function outfitter.coUIDependencyFailureMsg(client, workshop_id, err, details)
+	local key = table.concat({ tostring(client), tostring(workshop_id), tostring(err), tostring(details) }, "|")
 
 	if dependency_failures[key] then
 		return
@@ -235,24 +238,24 @@ function coUIDependencyFailureMsg(client, workshop_id, err, err2)
 
 	dependency_failures[key] = true
 
-	local detail = err2 and " (" .. (err == "oversize" and string.NiceSize(err2) or tostring(err2)) .. ")" or ""
-	local msg = L("outfitter_mounterror", IsValid(client) and client:Nick() or tostring(client), err, detail)
+	local suffix = details and " (" .. (err == "oversize" and outfitter.NiceSize(details) or tostring(details)) .. ")" or ""
+	local message = outfitter.L("outfitter_mounterror", IsValid(client) and client:Nick() or tostring(client), outfitter.ExplainErrorCode(err, workshop_id), suffix)
 
 	Msg("[Outfitter] ")
-	print(msg)
-	UIMsg(msg)
-	notification.AddLegacy("[Outfitter] " .. msg, NOTIFY_ERROR, 4)
+	print(message)
+	outfitter.UIMsg(message)
+	notification.AddLegacy("[Outfitter] " .. message, NOTIFY_ERROR, 4)
 end
 
 local warned
 
-function UIWarnDownloadFailures(workshop_id)
+function outfitter.UIWarnDownloadFailures(workshop_id)
 	workshop_id = tostring(workshop_id or "0")
-	SetUIFetching(workshop_id, false, "TIMEOUT ERROR")
-	SOUND("common/warning.wav")
+	outfitter.SetUIFetching(workshop_id, false, "timeout")
+	outfitter.SOUND("common/warning.wav")
 
 	if not warned then
 		warned = true
-		chat.AddText(Color(255, 100, 100, 255), "!!! ALERT !!! ", Color(255, 144, 144, 255), L("outfitter_steambugalert"))
+		chat.AddText(Color(255, 100, 100, 255), outfitter.L("outfitter_alert_title") .. " ", Color(255, 144, 144, 255), outfitter.L("outfitter_steambugalert"))
 	end
 end

@@ -1,16 +1,14 @@
-module("outfitter", package.seeall)
-
 local outfitter_sv_distance = CreateConVar("outfitter_sv_distance", "1", { FCVAR_REPLICATED, FCVAR_ARCHIVE, FCVAR_NOTIFY })
 
-function ServerSuggestDistance()
+function outfitter.ServerSuggestDistance()
 	return outfitter_sv_distance:GetBool()
 end
 
-function IsHTTPURL(url)
+function outfitter.IsHTTPURL(url)
 	return isstring(url) and string.find(url, "^https?://[^/%s]+/[^%s]*$") ~= nil
 end
 
-function UrlToWorkshopID(url, allow_number)
+function outfitter.UrlToWorkshopID(url, allow_number)
 	if not isstring(url) then
 		return
 	end
@@ -28,16 +26,16 @@ function UrlToWorkshopID(url, allow_number)
 	end
 end
 
-function HasMDL(model)
+function outfitter.HasMDL(model)
 	model = string.gsub(model, "%.mdl$", "")
 
 	return file.Exists(model .. ".mdl", "GAME")
 end
 
 local DEPENDENCY_MANIFEST_VERSION = 1
-MAX_DEPENDENCY_COUNT = 64
+outfitter.MAX_DEPENDENCY_COUNT = 64
 
-function NormalizeDependencyManifest(manifest)
+function outfitter.NormalizeDependencyManifest(manifest)
 	if manifest == nil then
 		return nil
 	end
@@ -49,8 +47,8 @@ function NormalizeDependencyManifest(manifest)
 	local dependencies = {}
 	local seen = {}
 
-	for k, id in next, manifest.dependencies do
-		if not isnumber(k) or k < 1 or k % 1 ~= 0 then
+	for index, id in next, manifest.dependencies do
+		if not isnumber(index) or index < 1 or index % 1 ~= 0 then
 			return nil, "invalid dependency manifest"
 		end
 
@@ -64,7 +62,7 @@ function NormalizeDependencyManifest(manifest)
 			seen[id] = true
 			dependencies[#dependencies + 1] = id
 
-			if #dependencies > MAX_DEPENDENCY_COUNT then
+			if #dependencies > outfitter.MAX_DEPENDENCY_COUNT then
 				return nil, "dependency count"
 			end
 		end
@@ -84,19 +82,19 @@ function NormalizeDependencyManifest(manifest)
 	}
 end
 
-function MakeDependencyManifest(dependencies)
-	return NormalizeDependencyManifest({
+function outfitter.MakeDependencyManifest(dependencies)
+	return outfitter.NormalizeDependencyManifest({
 		version = DEPENDENCY_MANIFEST_VERSION,
 		dependencies = dependencies or {},
 	})
 end
 
-function DependencyManifestID(manifest)
+function outfitter.DependencyManifestID(manifest)
 	if not manifest then
 		return ""
 	end
 
-	local normalized = NormalizeDependencyManifest(manifest)
+	local normalized = outfitter.NormalizeDependencyManifest(manifest)
 
 	if not normalized then
 		return "invalid"
@@ -120,10 +118,10 @@ local function valid_source(source)
 
 	local value = tostring(source)
 
-	return IsHTTPURL(value) or (string.match(value, "^%d+$") ~= nil and tonumber(value) > 0)
+	return outfitter.IsHTTPURL(value) or (string.match(value, "^%d+$") ~= nil and tonumber(value) > 0)
 end
 
-function SanityCheckNData(model, source, manifest)
+function outfitter.SanityCheckNData(model, source, manifest)
 	if not isstring(model) or #model > 4096 or not string.match(string.lower(model), "%.mdl$") then
 		return false
 	end
@@ -137,7 +135,7 @@ function SanityCheckNData(model, source, manifest)
 	end
 end
 
-function findpl(user_id)
+function outfitter.findpl(user_id)
 	for _, client in player.Iterator() do
 		if client:UserID() == user_id then
 			return client
@@ -146,12 +144,12 @@ function findpl(user_id)
 end
 
 -- Keep the positional JSON payload compatible with existing servers and PAC3.
-function EncodeOutfitterPayload(model, source, manifest)
-	if SanityCheckNData(model, source, manifest) == false then
+function outfitter.EncodeOutfitterPayload(model, source, manifest)
+	if outfitter.SanityCheckNData(model, source, manifest) == false then
 		return nil, "invalid"
 	end
 
-	local normalized, err = NormalizeDependencyManifest(manifest)
+	local normalized, err = outfitter.NormalizeDependencyManifest(manifest)
 
 	if err then
 		return nil, err
@@ -166,7 +164,7 @@ function EncodeOutfitterPayload(model, source, manifest)
 	return encoded
 end
 
-function DecodeOutfitterPayload(encoded)
+function outfitter.DecodeOutfitterPayload(encoded)
 	if not isstring(encoded) or #encoded == 0 or #encoded > 4096 then
 		return nil, "payload length"
 	end
@@ -178,21 +176,21 @@ function DecodeOutfitterPayload(encoded)
 	end
 
 	local model, source = data[1], data[2]
-	local manifest, err = NormalizeDependencyManifest(data[3])
+	local manifest, err = outfitter.NormalizeDependencyManifest(data[3])
 
 	if err then
 		return nil, err
 	end
 
-	if SanityCheckNData(model, source, manifest) == false then
+	if outfitter.SanityCheckNData(model, source, manifest) == false then
 		return nil, "invalid"
 	end
 
 	return model, tostring(source), manifest
 end
 
-EncodeOW = EncodeOutfitterPayload
-DecodeOW = DecodeOutfitterPayload
+outfitter.EncodeOW = outfitter.EncodeOutfitterPayload
+outfitter.DecodeOW = outfitter.DecodeOutfitterPayload
 
 local Player = FindMetaTable("Player")
 
@@ -213,25 +211,21 @@ function Player.OutfitUpdateHash(client)
 		return
 	end
 
-	client.outfitter_latest = table.concat({ model, tostring(source), tostring(skin), tostring(groups), DependencyManifestID(manifest) }, "|")
+	client.outfitter_latest = table.concat({ model, tostring(source), tostring(skin), tostring(groups), outfitter.DependencyManifestID(manifest) }, "|")
 
 	return client.outfitter_latest
 end
 
-function Player.OutfitCheckHash(client, nhash)
-	local cur = client:OutfitHash()
-	cur = cur or false
-	nhash = nhash or false
+function Player.OutfitCheckHash(client, expected_hash)
+	local current_hash = client:OutfitHash()
+	current_hash = current_hash or false
+	expected_hash = expected_hash or false
 
-	return cur == nhash
+	return current_hash == expected_hash
 end
 
 function Player.OutfitInfo(client)
-	return client.outfitter_mdl,
-		client.outfitter_download_path,
-		client.outfitter_skin,
-		client.outfitter_bodygroups,
-		client.outfitter_dependency_manifest
+	return client.outfitter_mdl, client.outfitter_download_path, client.outfitter_skin, client.outfitter_bodygroups, client.outfitter_dependency_manifest
 end
 
 function Player.OutfitSetInfo(client, model, download_path, skin, bodygroups, dependency_manifest)
@@ -239,14 +233,12 @@ function Player.OutfitSetInfo(client, model, download_path, skin, bodygroups, de
 	client.outfitter_download_path = download_path
 	client.outfitter_skin = skin
 	client.outfitter_bodygroups = bodygroups
-	client.outfitter_dependency_manifest = NormalizeDependencyManifest(dependency_manifest)
+	client.outfitter_dependency_manifest = outfitter.NormalizeDependencyManifest(dependency_manifest)
 	client:OutfitUpdateHash()
 end
 
-SuppressNWVar = "outfitter_suppress"
-
 function Player.GetOutfitSuppress(client)
-	local token = client:GetNW2String(SuppressNWVar, "")
+	local token = client:GetNW2String("outfitter_suppress", "")
 
 	if token ~= "" then
 		return true, token
@@ -257,7 +249,7 @@ end
 
 local function hook_result(ok, err, ...)
 	if not ok then
-		ErrorNoHalt(err .. "\n")
+		ErrorNoHalt(tostring(err) .. "\n")
 
 		return nil
 	end
@@ -265,15 +257,15 @@ local function hook_result(ok, err, ...)
 	return err, ...
 end
 
-function SafeRunHook(...)
-	return hook_result(xpcall(hook.Run, debug.traceback, ...))
+function outfitter.SafeRunHook(...)
+	return hook_result(pcall(hook.Run, ...))
 end
 
-function MakeURLDownloadable(url)
+function outfitter.MakeURLDownloadable(url)
 	url = string.Trim(url)
 
-	if _G.gurl and _G.gurl.make_downloadable then
-		local result = _G.gurl.make_downloadable(url)
+	if gurl and gurl.make_downloadable then
+		local result = gurl.make_downloadable(url)
 
 		if result then
 			return result
