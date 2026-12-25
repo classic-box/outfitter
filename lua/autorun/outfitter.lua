@@ -28,12 +28,12 @@ if SERVER then
 	include("outfitter/sv.lua")
 end
 
-for _, name in ipairs({ "gmaparse", "mdlinspect" }) do
-	if SERVER then
-		AddCSLuaFile("includes/modules/" .. name .. ".lua")
-	end
-
-	require(name)
+if SERVER then
+	AddCSLuaFile("includes/modules/gmaparse.lua")
+	AddCSLuaFile("includes/modules/mdlinspect.lua")
+else
+	require("gmaparse")
+	require("mdlinspect")
 end
 
 load_client("async")
@@ -65,4 +65,4 @@ load_client("gui_models")
 load_client("gui_bodygroups")
 load_client("gui")
 load_shared("net")
-load_shared("status")
+--load_shared("status")
