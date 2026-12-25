@@ -6,15 +6,12 @@ local MAX_ENTRY_SIZE = 1024 * 1024 * 256
 local READ_AHEAD = 64 * 1024
 
 local GMA = {}
-local META = {
+local Meta = {
 	__index = GMA,
 	__tostring = function(self)
 		return "GMAD Parser"
-	end
+	end,
 }
-
-local entry = {}
-GMA.tmp_entry = entry
 
 local function fill(self, need)
 	local avail = #self.buf - self.pos + 1
@@ -109,6 +106,10 @@ local function read_cstring(self)
 	while true do
 		local nul = string.find(self.buf, "\0", from, true)
 
+		if (nul or #self.buf + 1) - self.pos > 1048576 then
+			return nil
+		end
+
 		if nul then
 			local str = string.sub(self.buf, self.pos, nul - 1)
 			self.pos = nul + 1
@@ -126,8 +127,10 @@ local function read_cstring(self)
 	end
 end
 
-function Parser(f)
-	if isstring(f) then
+function Parser(f, max_entry_size)
+	local owns_file = isstring(f)
+
+	if owns_file then
 		f = file.Open(f, "rb", "GAME")
 	end
 
@@ -137,31 +140,30 @@ function Parser(f)
 
 	local origin = f:Tell()
 
-	local self = setmetatable({
+	local archive = setmetatable({
 		file = f,
+		tmp_entry = {},
+		max_entry_size = max_entry_size or MAX_ENTRY_SIZE,
 		_iOffset = 0,
 		buf = f:Read(READ_AHEAD) or "",
 		buf_offset = origin,
 		pos = 1,
-	}, META)
+	}, Meta)
 
-	if read_bytes(self, 4) ~= "GMAD" then
-		return nil, "notgma"
+	local magic = read_bytes(archive, 4)
+	local version = read_u8(archive)
+
+	if magic ~= "GMAD" or not version or version > MAX_VERSION then
+		if owns_file then
+			f:Close()
+		end
+
+		return nil, magic == "GMAD" and version and "newformat" or "notgma"
 	end
 
-	local version = read_u8(self)
+	archive.version = version
 
-	if not version then
-		return nil, "notgma"
-	end
-
-	if version > MAX_VERSION then
-		return nil, "newformat"
-	end
-
-	self.version = version
-
-	return self
+	return archive
 end
 
 function GMA:IsValid()
@@ -212,13 +214,20 @@ function GMA:ParseHeader()
 	local strcontent = {}
 
 	if self.version > 1 then
-		for i = 1, MAX_STRCONTENT do
+		for i = 1, MAX_STRCONTENT + 1 do
 			local str = read_cstring(self)
 
-			if not str or str == "" then
+			if not str then
+				return self:_ParseFail("eof")
+			end
+
+			if str == "" then
 				break
 			end
 
+			if i > MAX_STRCONTENT then
+				return self:_ParseFail("too many required items")
+			end
 			table.insert(strcontent, str)
 		end
 	end
@@ -262,6 +271,11 @@ function GMA:EnumFiles(reset)
 
 	if readtype == 0 then
 		self.fileblock = self.buf_offset + self.pos - 1
+
+		if self.fileblock + self._iOffset > self.file:Size() then
+			return self:_ParseFail("eof")
+		end
+
 		self.parsed_filelist = true
 		self.file:Seek(self.fileblock)
 
@@ -281,10 +295,11 @@ function GMA:EnumFiles(reset)
 		return self:_ParseFail("4gbfile")
 	end
 
-	if size > MAX_ENTRY_SIZE then
+	if size > self.max_entry_size then
 		return self:_ParseFail("bigsize")
 	end
 
+	local entry = self.tmp_entry
 	entry.readtype = readtype
 	entry.Name = name
 	entry.Size = size
@@ -323,9 +338,9 @@ function GMA:SeekToFileOffset(offset)
 	return f:Tell() == off
 end
 
-function GMA:ReadEntry(entry, fast)
-	local offset = entry.Offset
-	local size = entry.Size
+function GMA:ReadEntry(file_entry, fast)
+	local offset = file_entry.Offset
+	local size = file_entry.Size
 
 	local seekok = self:SeekToFileOffset(offset)
 
@@ -343,7 +358,7 @@ function GMA:ReadEntry(entry, fast)
 		return nil, "eof"
 	end
 
-	if not fast and tostring(util.CRC(data)) ~= tostring(entry.CRC) then
+	if not fast and tostring(util.CRC(data)) ~= tostring(file_entry.CRC) then
 		return nil, "crc"
 	end
 

@@ -1,67 +1,52 @@
-## Dependencies
+# Developing Outfitter
 
-| Addon | Required | Purpose |
-|-------|----------|---------|
-| [gurl](https://github.com/Metastruct/gurl) | Recommended | URL safety validation (`check_url_easy`) and downloadable URL conversion (`make_downloadable`) for HTTP outfits. Falls back gracefully. |
-| [co](https://github.com/Metastruct/glua_utilities.git) | Yes (bundled) | Coroutine-based async flow control |
-| [coext](https://github.com/Metastruct/glua_utilities.git) | Yes (bundled) | Coroutine extensions |
-| [helpers](https://github.com/Metastruct/glua_utilities.git) | Yes (bundled) | General Lua utility helpers |
-| [gmod-imageutils](https://github.com/Metastruct/gmod-imageutils.git) | Yes (bundled) | Image processing utilities |
-| [gmod-sqliteext](https://github.com/Metastruct/sqliteext.git) | Yes (bundled) | SQLite database extensions |
-| [gmod-clientchatcommand](https://github.com/Metastruct/glua_utilities.git) | Yes (bundled) | Client-side chat command handling |
-| [netext](https://github.com/Metastruct/glua_utilities.git) | Yes (bundled) | Networking extensions |
+The entry point is `lua/autorun/outfitter.lua`. Its ordered includes show which files run on each side. The two bundled readers in `lua/includes/modules` are available in both realms. No npm build or amalgamation step is required.
 
-## Developers: Mount Flow
+## Integration choices
 
-Outfitter downloads and mounts outfits from either the Steam Workshop or HTTP URLs. The below diagram shows the full flow including dependency resolution.
+The merge joins classic-box/dev at `a80fa38` with Metastruct/dev at `881f810`. The latter includes dependency work, HTTP download controls and compression, model inspection, autowear fixes, per-player status and handling for server-assigned outfits.
 
-```mermaid
-flowchart TD
-    A[Player pastes workshop/gma URL or picks from the workshop browser] --> B{URL type}
-    B -->|Workshop ID| F[coResolveWSDependencies]
-    B -->|HTTP URL| D[MakeURLDownloadable]
+Keep `gui.lua` and `gui_browser.lua` as the only window and Workshop browser. The newer browser, its quick-view badges, the alternate window selector and the player hover HUD are excluded. The initial HTTP warning remains. Language files ship locally with the addon. The browser does not replace the game's URL handler. The server uses the fork's Workshop ID.
 
-    F --> G[coPlanWSDependencies<br/>calculate total size]
-    G --> H{Over maxsize?}
-    H -->|Yes| I[Reject outfit, now what]
-    H -->|No| J[Download dependencies]
+## Code map
 
-    D --> K[coFetchGMA via HTTP]
+| Area | Files in `lua/outfitter` | Responsibility |
+| --- | --- | --- |
+| Shared state | `sh.lua`, `player_data.lua`, `net.lua` | Payload validation, the NetData transport, change notifications and echo handling |
+| Server | `sv.lua` | Permission checks, rate limits, suppression, skins and resource registration |
+| Local settings | `settings.lua`, `storage.lua`, `http_policy.lua` | ConVars, saved data, filters and URL consent |
+| Downloads | `async.lua`, `workshop.lua`, `dependencies.lua`, `http.lua` | Queues, Steam callbacks, dependency selection and HTTP transfer |
+| Assets | `archives.lua`, `gma.lua`, `model.lua` | GMA validation and rebuilding, player model and hand checks, mounting |
+| Player state | `cl.lua`, `enforcement.lua`, `animations.lua`, `camera.lua` | Apply the most recent request, restore the server model, update hands and third-person view |
+| User interaction | `ui.lua`, `commands.lua`, `notifications.lua`, `gui*.lua`, `browser_base.lua`, `http_warning.lua` | Selection, history, autowear, commands, classic controls and prompts |
+| Integrations | `api.lua`, `status.lua`, `logging.lua` | Client API, player menu, diagnostics and debug output |
 
-    J --> L[coFetchWS for each dependency<br/>steamworks.DownloadUGC]
-    K --> M[HEAD request / size check]
-    M --> N[HTTP GET full download]
+## Outfit lifecycle
 
-    L --> O[GMABlacklist check]
-    N --> O
+- The client API exposes `outfitter.api.get_current()`, `apply(data)`, `clear()`, `block(model)`, `unblock(model)` and `retry_outfit(player)`. See [api.lua](lua/outfitter/api.lua) for fields. A successful `apply` starts the operation. Downloads can still fail.
+- Selection and autowear share `FetchOutfit`. Steam closes its handle when the DownloadUGC callback returns. Rebuild inside that callback and never yield while using its handle. HTTP tasks own their files and may yield between chunks.
+- A dependency manifest is a table with `version = 1` and `dependencies` containing Workshop IDs. Resolve the graph once per plan, deduplicate cycles, check selected sizes including the root and mount selected children before their parents. A child failure is reported separately so the main model can still load.
+- The wire payload is a positional JSON array of model path, source string and optional manifest. A nil NetData value clears the outfit. Keep the existing `OF`, `OFSkin` and `BodyGroupData` channels and the saved history and autowear keys compatible.
+- On the server, call `outfitter.SHNetworkOutfit(player, model, source, manifest)` or pass only the player to clear. Use `player:OutfitSuppress(true, token)` and release with the same token and `false`. Each active suppressor must release its token.
+- Return `false` from `CanOutfit(player, model, source)` to veto a request. The client also offers `OutfitterFromServer`, `PreOutfitApply` and `OutfitApply`. The server checks `OutfitterCanSkin` and `SetBodyGroupData`.
 
-    O --> P[GMAPlayerModels parse<br/>mdlinspect inspection]
-    P --> Q[Optional: Strip Lua files]
-    Q --> R[coMountWS<br/>game.MountGMA]
+## Automated checks
 
-    R --> S[Apply outfit to player]
+Run from the checkout root with LuaJIT, GLuaLint and StyLua on the path.
+
+```sh
+luajit tests/regression.lua server
+luajit tests/regression.lua client
+glualint --config .glualint.json lint lua tests
+glualint --config tests/default.json lint lua tests
+stylua --check lua tests
 ```
 
+The empty second lint config exercises GLuaLint defaults. The tests load each realm in a separate process. They use in-memory archives, a minimal model fixture, simulated engine services and a table store in place of Garry's Mod JSON. They check selection order, skin and bodygroup state, callback lifetimes, download limits, permissions, history, and the window's initial and expanded sizes.
 
-### Planned extra features
+## In-game release checks
 
-- [ ] Documentation!
-    - [ ] Hooks
-    - [ ] High performance mode (allows preventing loading more outfits during gameplay)
-    - [ ] How to enforce models on players instead of letting them decide
-- [ ] Chat commands integration for admin mods
-- [ ] Further protections to make things less crashy and less exploitable (10% done)
-- [ ] Bodygroups support! (30% done)
-- [ ] Automatic wearing of outfit on join (0% done)
-- [ ] Hooks for servers to control various aspects of the addon (0% done)
-- [ ] Player Appearance Customizer 3 (PAC3) linking to autowear outfit with PAC! (0% done)
-- [ ] Blacklisting workshop addons based on title text (0% done)
-- [ ] Ignoring players (0% done, you can ignore non-steamfriends)
-- [ ] An external addon to make outfits lag-free in a VAC-safe way! (0% done)
-
-### Planned bug fixes
-
- - [ ] Make blacklist less aggressive
- - [ ] Disable debug printing
- - [ ] Make certain outfits not lag when player dies 
- - [ ] Improve finding hands model for a model 
+1. Install the same build on a dedicated Sandbox server and two clients. Open the window, expand and collapse it, browse or paste a Workshop ID, and inspect both usable and rejected models.
+2. Preview and submit a model with dependencies. Check the second client's view, change skin and bodygroups, reopen the window, and verify those choices persist on reconnect after saving.
+3. Try a trusted direct GMA and a compressed copy. Test the first-download warning, Escape, manual retry, the size limit and a blocked URL.
+4. Check server assignment, clearing, late joins, suppression, respawn, ragdolls, hands and third-person preview. Check the TTT hook in Trouble in Terrorist Town and the optional PAC3 part separately.

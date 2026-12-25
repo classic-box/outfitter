@@ -1,90 +1,29 @@
-# Outfitter: Multiplayer player models
+# Outfitter for Garry's Mod
 
-Now you can wear workshop playermodels also in multiplayer! (*Yes, others will also see what you wear, usually!*)
+Wear Workshop player models on a multiplayer server. This [classic-box fork](https://github.com/classic-box/outfitter) uses the classic Derma window and embedded Steam Workshop browser.
 
----
+## Installation
 
-You can test the addon on [Meta Construct](http://metastruct.github.io) servers.
+Extract the addon into `garrysmod/addons/outfitter`. Check that `lua/autorun/outfitter.lua`, `materials` and `resource` sit directly under the addon folder. For a Git installation, use the `dev` branch after applying the update. Replace any previous copy so removed autorun scripts cannot load alongside the new files.
 
-### Download
+Install matching versions on the server and clients. The server can require the fork's [Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3847537889) with `outfitter_workshop_enabled 1` once that item contains the same release. The Git checkout includes its Lua dependencies.
 
- - [**Steam Workshop**](http://steamcommunity.com/sharedfiles/filedetails/?id=882463775)
- - [**Git repo (amalgamation branch)**](https://github.com/Metastruct/outfitter/tree/amalgamation)
+## Wearing an outfit
 
+1. Open Outfitter from the context menu or run `outfitter_open`. Paste a Workshop link or ID, or use **Open Workshop**.
+2. Review dependencies if the item has any. Pick a model to preview it. Right-click a model for its path, textures, and other details. Red rows explain why a model was rejected.
+3. Click **Submit** to share the outfit. Other players' download and visibility settings determine who sees it. The skin and bodygroup controls use the submitted model.
+4. Save the outfit with the persistence button to restore it on join. Use **Cancel** to take it off. Saving with no outfit clears the saved choice.
 
-### Known working gamemodes
-- [x] Sandbox
-- [x] Base
-- [X] TTT2 (partial, model changing can still break things)
-- [ ] Prophunt (do not use, outfitter can be disabled!)
-- [ ] Jazztronauts (partial)
+Chat commands include `!outfit <id>`, `!outfit <model number>`, `!outfit send`, `!outfit save` and `!outfit cancel`. Use `!outfitter <search terms>` to search the Workshop. See [PAC3 integration](doc/pac3_part.md) for using a saved outfit in a PAC3 part.
 
+## HTTP URL feature
 
-### How to use?
+Paste a direct link to a GMA you trust. A download contacts its host and can reveal your IP address. For other players' URLs, Outfitter checks [gurl](https://github.com/Metastruct/gurl) unless you explicitly enable untrusted downloads. Without gurl, the default settings block those URLs. A link you enter yourself is allowed for your own outfit.
 
-![how to use](http://i.imgur.com/BCuhbp1.png "outfitter opens from context menu")
+Choose **Everyone**, **Friends only**, or **Manual** in settings. The first automatic download shows a 15-second warning. Press Escape during the countdown to switch to manual mode. For a manual download, hold C, right-click a player and select the Outfitter download option.
 
-Right-click a model in the model list (both the new and the legacy window) to see and copy its
-exact path, the Workshop ID and model details: textures (missing ones marked), texture folders,
-skins, bodygroups, bones, attachments, animations, face flexes, file size and internal name.
-"Copy all details" puts everything on the clipboard for bug reports. This works before the model
-is mounted, too, by reading it straight from the downloaded addon.
-
-Models in the addon that can't be worn (hands, weapon and prop models, animation files, or models
-failing a check) are listed under the usable ones, greyed out in red, up to 30 of them. Hover or
-right-click one to see why it was rejected.
-
-The Workshop browser hides items over your `outfitter_maxsize`. If you have raised it above the
-default 70 MB, items over 70 MB get an orange size badge and a warning in their quick view: most
-players keep the default limit and won't download (or see) those outfits. The settings tab shows the
-default under the download size slider.
-
-### Screenshots
-
-![](http://i.imgur.com/hFsWKi4.png)
-
-![](http://i.imgur.com/z8T362B.png)
-
-## HTTP URL Feature
-
-Outfitter now supports downloading outfits directly from HTTP URLs in addition to Steam Workshop. Just paste the URL to your .gma file to the URL field in outfitter GUI!
-
-**Supported URL providers** (auto-transformed to direct-download links):
-- Dropbox (`dl.dropbox.com`, `www.dropbox.com`)
-- Google Drive (`drive.google.com`)
-- GitLab (`gitlab.com`)
-- OneDrive (`onedrive.live.com`)
-- GitHub (`github.com` blob → raw)
-
-Whose HTTP outfits get downloaded is set with `outfitter_allow_http`, or in the settings under
-"Links from outside the workshop":
-
-- **Everyone** (default)
-- **Friends only**
-- **Manual**: nothing is downloaded by itself. Hold C, right-click a player and pick
-  Outfitter → "Download outfit from ...". This also works for non-friends in friends only mode.
-
-Only sites on the [gurl](https://github.com/Metastruct/gurl) allowlist are used, also for manual
-downloads, unless `outfitter_allow_unsafe_http` is on. URLs you enter yourself always work for you.
-
-GMA files are not compressed, so the URL can also point to an LZMA-compressed one, which Outfitter
-unpacks after downloading. Outfits often shrink to less than half. To make one, put your .gma in
-`garrysmod/data` and use "Compress a GMA for sharing" in the settings (or `outfitter_compress <file>`),
-then upload the file from `garrysmod/data/outfitter_compressed`. The unpacked size also has to fit in
-`outfitter_maxsize`. Players with an older Outfitter can't load compressed outfits.
-
-Files compressed with other tools work if they are in the `.lzma` format (not `.xz` or `.7z`) and have
-the unpacked size in the header, which `xz --format=lzma` leaves out.
-
-Before the first automatic HTTP download ever, a notice on the HUD counts down from 15 seconds.
-Pressing ESC during it switches to manual. The countdown only runs while you are playing: it pauses
-when the game is not focused, the menu is open, or there has been no input for 5 seconds.
-
-
-## Amalgamation Build
-
-The amalgamation is a CI build process that bundles Outfitter with all its external Lua dependencies into a single self-contained branch (`amalgamation`).
-
+To share a compressed GMA, put it in `garrysmod/data` and run `outfitter_compress "example.gma"`. Upload the copy from `garrysmod/data/outfitter_compressed`. The file keeps the `.gma` extension. Both the HTTP response and the declared unpacked size must fit the configured limit. LZMA files need a known unpacked length and cannot unpack to more than 512 MiB.
 
 ## ConVars
 
@@ -94,7 +33,6 @@ The amalgamation is a CI build process that bundles Outfitter with all its exter
 |--------|---------|-------------|
 | `outfitter_enabled` | `1` | Toggle outfit showing on/off |
 | `outfitter_download_notifications` | `0` | Show download progress notifications |
-| `outfitter_fix_error_players` | `1` | Fix error player models |
 | `outfitter_sounds` | `1` | Play informational sounds |
 | `outfitter_hands` | `1` | Guess hands for playermodels |
 | `outfitter_animfix_oldmethod` | `0` | Use fullupdate for local player animations (legacy fix) |
@@ -108,12 +46,12 @@ The amalgamation is a CI build process that bundles Outfitter with all its exter
 | `outfitter_download_strip_lua` | `1` | Strip Lua files from downloaded GMAs (exploit protection) |
 | `outfitter_allow_http` | `1` | Whose outfits to download from [outside the Workshop](#http-url-feature): `0` = manual, `1` = everyone, `2` = friends only |
 | `outfitter_allow_unsafe_http` | `0` | Load outfits from untrusted URLs (may leak IP) |
-| `outfitter_unsafe` | `0` | Remove some outfit checks (not saved, for self only) |
+| `outfitter_unsafe` | `0` | Skip some local model checks for this session |
 | `outfitter_friendsonly` | `0` | Block outfits from non-friends |
 | `outfitter_failsafe` | `0` | Ticked automatically if crash detected after applying outfit |
 | `outfitter_maxsize` | `70` | Max download size (MB) for an outfit + selected dependencies |
 | `outfitter_gui_focusdim` | `0` | Dim GUI when mouse leaves the window |
-| `outfitter_gui_legacy` | `0` | Open the old Outfitter window instead of the new one (also in both GUIs' settings) |
+| `outfitter_debug_cefcheck` | `1` | Use the Steam overlay when the embedded browser is unsupported |
 | `outfitter_player_menu` | `1` | Show a menu item on each player to open their outfit workshop page |
 | `outfitter_disable_decompress_helper` | `1` | Disable external decompression helper |
 | `outfitter_dbg` | `0` | Print debug info to console |
@@ -124,7 +62,8 @@ The amalgamation is a CI build process that bundles Outfitter with all its exter
 
 | ConVar | Default | Flags | Description |
 |--------|---------|-------|-------------|
-| `_outfitter_version` | `0.11.0` | `FCVAR_NOTIFY` | Outfitter version number |
+| `_outfitter_version` | `0.13.20260801` | `FCVAR_NOTIFY` | Outfitter version number |
+| `outfitter_workshop_enabled` | `0` | `FCVAR_ARCHIVE` | Require Workshop item `3847537889` on connecting clients |
 | `outfitter_sv_distance` | `1` | `FCVAR_REPLICATED, FCVAR_ARCHIVE, FCVAR_NOTIFY` | Server-side distance check suggestion |
 | `outfitter_dbg` | `1` | | Server debug level |
 | `outfitter_dbg_tosv` | `0` | | Debug messages to server console |
@@ -133,8 +72,8 @@ The amalgamation is a CI build process that bundles Outfitter with all its exter
 
 | Command | Description |
 |---------|-------------|
-| `outfitter` / `outfitter_cmd` | Chat-style command: `!outfitter <id/url>`, `apply`, `cancel`, etc. |
-| `outfitter_open` | Open the outfit selection GUI (`outfitter_gui_legacy` picks which one) |
+| `outfitter` / `outfitter_cmd` | Search the Workshop or use `outfitter_cmd` for selection and submission |
+| `outfitter_open` | Open the outfit selection GUI |
 | `outfitter_about` | Open about/credits dialog |
 | `outfitter_blacklist_clear` | Clear the crash blacklist |
 | `outfitter_blacklist_dump` | Dump the crash blacklist |
@@ -144,45 +83,20 @@ The amalgamation is a CI build process that bundles Outfitter with all its exter
 | `outfitter_compress` | Make a compressed copy of a .gma in `garrysmod/data` for [sharing it by URL](#http-url-feature) |
 | `outfitter_camera_toggle` | Toggle thirdperson camera |
 | `outfitter_testmode` | (Admin) Spawn bots with test outfits |
-| `outfitter_status` | Each player's outfit. Client: worn / loading / error / rejected / dormant / too far, with the reason, visible players first, then by distance. Server console (or admins): what each player has networked, players with an outfit first, then by user ID |
+| `outfitter_status` | Show per-player download and visibility status locally, or networked outfits in the server console |
 | `outfitter_dump` | `outfitter_status` with per-player details (original model, skin, bodygroups, load state), plus the crash blacklist, autowear, blocklist and history |
+
 
 ### Outfits set by the server
 
-Your own outfit is normally chosen on your client and networked to everyone else. If the server
-(or an addon on it) networks a different outfit for you, for example with
-`outfitter.SHNetworkOutfit(ply, mdl, wsid)`, your client now wears it too and the GUI shows it.
-Before, only other players saw it and you kept your own.
+The local client also wears outfits sent by `outfitter.SHNetworkOutfit`. It ignores echoes of submissions it made in the last 30 seconds. Set `outfitter_dbg_test_noserver 1` or return `false` from the client hook `OutfitterFromServer` to keep local control.
 
-Echoes of outfits your client sent in the last 30 seconds are ignored, so several outfits in
-transit at once can't override a newer local choice.
-
-To keep the old behaviour:
-
- - set `outfitter_dbg_test_noserver 1` on the client, or
- - return `false` from the client-side `OutfitterFromServer` hook:
-
-```lua
--- ply is LocalPlayer(); mdl/download_info are nil when the server clears the outfit
-hook.Add("OutfitterFromServer", "my_addon", function(ply, mdl, download_info, dependency_manifest)
-	return false -- keep the outfit chosen on this client
-end)
-```
-
-### Questions / Support / Troubleshooting
-
- - [https://github.com/Metastruct/outfitter/issues](https://github.com/Metastruct/outfitter/issues)
-
-
-### Development
-
-See [DEVELOPERS.md](DEVELOPERS.md) for dependencies and mount flow.
+See [developer notes](DEVELOPERS.md) for APIs, testing and upstream integration. Report fork-specific problems to [classic-box](https://github.com/classic-box/outfitter/issues). Include the Workshop ID and relevant console output. Remove private URLs or tokens from diagnostics before sharing them.
 
 ### Credits
 
- - [Meta Construct](http://metastruct.net)
- - See ingame about dialog
- 
+[Meta Construct](https://metastruct.net), the contributors to [Metastruct/outfitter](https://github.com/Metastruct/outfitter), and the contributors listed in the in-game credits.
+
 ### License
 
 The addon and all contributions to it are licensed to Meta Construct for use as seen fit (including selling [under a more permissive license](https://creativecommons.org/licenses/by-nd/4.0/)) to ensure further development (including relicensing the whole addon and all contributions under a more permissive license such as [AGPL/MIT](https://choosealicense.com/) in the future). Meta Construct may also transfer (not duplicate) its rights.

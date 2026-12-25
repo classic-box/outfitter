@@ -2,7 +2,7 @@
 
 Integrates Outfitter with [PAC3](https://github.com/CapsAdmin/pac3) — apply Outfitter outfits as part of a PAC3 outfit.
 
-EXPERIMENTAL. Backwards compatibility not guaranteed! 
+EXPERIMENTAL. Backwards compatibility not guaranteed!
 
 ## Usage
 

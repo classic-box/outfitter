@@ -1,19 +1,32 @@
-local Tag = 'BodyGroupData'
+local channel = "BodyGroupData"
+local Player = FindMetaTable("Player")
 
-
-FindMetaTable"Player".SetBodyGroupData = SERVER and function(self, n)
-	n=n>2^32 and 2^32 or n<0 and 0 or n
-	self:SetSaveValue("SetBodyGroup", n)
-end or function(self, n)
-	n=n>2^32 and 2^32 or n<0 and 0 or n
-	if self ~= LocalPlayer() then return end
-	self[Tag] = n
-	net.Start(Tag)
-		net.WriteUInt(n or 0, 32)
-	net.SendToServer()
+function Player:GetBodyGroupData()
+	return self[channel]
 end
 
--- TODO
-FindMetaTable"Player".GetBodyGroupData = function(self)
-	return self[Tag]
+function Player:SetBodyGroupData(value)
+	value = math.Clamp(math.floor(value), 0, 2 ^ 32 - 1)
+
+	if SERVER then
+		self[channel] = value
+		self:SetSaveValue("SetBodyGroup", value)
+	elseif self == LocalPlayer() then
+		self[channel] = value
+		net.Start(channel)
+		net.WriteUInt(value, 32)
+		net.SendToServer()
+	end
+end
+
+if SERVER then
+	util.AddNetworkString(channel)
+
+	net.Receive(channel, function(_, client)
+		local value = net.ReadUInt(32)
+
+		if hook.Run("SetBodyGroupData", client, value) ~= false then
+			client:SetBodyGroupData(value)
+		end
+	end)
 end

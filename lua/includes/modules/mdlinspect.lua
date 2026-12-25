@@ -106,11 +106,11 @@ local FLAG_NAMES = {
 }
 
 local MDL = {}
-local META = {
+local Meta = {
 	__index = MDL,
 	__tostring = function(self)
 		return "MDL Parser"
-	end
+	end,
 }
 
 local function i32(str, pos)
@@ -313,25 +313,31 @@ local function read_ints(self, buf, pos, names)
 end
 
 function Open(f)
-	if isstring(f) then
+	local owns_file = isstring(f)
+
+	if owns_file then
 		f = file.Open(f, "rb", "GAME")
 	end
 
 	if not f then
-		error("invalid file")
+		return nil, "invalid file"
 	end
 
 	local initial_offset = f:Tell()
 	local page = f:Read(PAGE_SIZE) or ""
 
-	if #page < HEADER_OFFSET or string.sub(page, 1, 4) ~= "IDST" then
+	local version = #page >= HEADER_OFFSET and string.sub(page, 1, 4) == "IDST" and i32(page, 5)
+
+	if not version or version > MAX_FORMAT then
+		if owns_file then
+			f:Close()
+		end
+
+		if version then
+			return nil, "newformat", version
+		end
+
 		return nil, "notmdl"
-	end
-
-	local version = i32(page, 5)
-
-	if version > MAX_FORMAT then
-		return nil, "newformat", version
 	end
 
 	return setmetatable({
@@ -340,7 +346,7 @@ function Open(f)
 		initial_offset = initial_offset,
 		pages = { [0] = page },
 		page_count = 1,
-	}, META)
+	}, Meta)
 end
 
 function MDL:IsValid()
@@ -632,7 +638,7 @@ function MDL:BodyParts()
 			name = name,
 			base = u32(record, 9),
 			nummodels = u32(record, 5),
-			modelindex = u32(record, 13)
+			modelindex = u32(record, 13),
 		})
 	end
 
@@ -665,7 +671,7 @@ function MDL:BodyPartModel(part, i)
 		numeyeballs = u32(record, 101),
 		eyeballindex = u32(record, 105),
 		pVertexData = u32(record, 109),
-		pTangentData = u32(record, 113)
+		pTangentData = u32(record, 113),
 	}
 end
 
@@ -687,7 +693,7 @@ function MDL:BodyPartsEx()
 			base = source.base,
 			nummodels = source.nummodels,
 			modelindex = source.modelindex,
-			models = {}
+			models = {},
 		}
 
 		for j = 0, part.nummodels - 1 do
@@ -745,9 +751,9 @@ function MDL:Tell()
 	return self.file:Tell() - self.initial_offset
 end
 
-local BUILDER = {}
+local Builder = {}
 
-function BUILDER:SetBodygroup(group, val)
+function Builder:SetBodygroup(group, val)
 	assert(group)
 	assert(val)
 
@@ -779,7 +785,7 @@ function BUILDER:SetBodygroup(group, val)
 	local cur = math.floor(self.bodynum / bodypart.base) % bodypart.nummodels
 
 	if val >= bodypart.nummodels then
-		return false, 3, "no such model numberr", cur -- we could not set the right one
+		return false, 3, "no such model number", cur -- we could not set the right one
 	end
 
 	self.bodynum = math.floor(self.bodynum - math.floor(cur * bodypart.base) + math.floor(val * bodypart.base))
@@ -787,22 +793,22 @@ function BUILDER:SetBodygroup(group, val)
 	return true
 end
 
-BUILDER.Set = BUILDER.SetBodygroup
+Builder.Set = Builder.SetBodygroup
 
-function BUILDER:GetValue()
+function Builder:GetValue()
 	return self.bodynum
 end
 
-function BUILDER:Reset(m)
+function Builder:Reset(m)
 	self.bodynum = m or 0
 end
 
-function BUILDER:GetData()
+function Builder:GetData()
 	return self.data
 end
 
 function BodyPartBuilder(t, cur)
 	assert(t, "need bodypart data")
 
-	return setmetatable({ data = t, bodynum = cur or 0 }, { __index = BUILDER })
+	return setmetatable({ data = t, bodynum = cur or 0 }, { __index = Builder })
 end

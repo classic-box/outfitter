@@ -1,5 +1,5 @@
-local Tag = "outfitter"
-module(Tag, package.seeall)
+local tag = "outfitter"
+module(tag, package.seeall)
 
 function GUIReviewDependencies(graph, dependency_manifest, cb)
 	local text_color = Color(20, 20, 20)
@@ -18,13 +18,16 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 
 	local function set_check_text_color(check, color)
 		check:SetTextColor(color)
-		if check.Label then check.Label:SetTextColor(color) end
+
+		if check.Label then
+			check.Label:SetTextColor(color)
+		end
 	end
 
-	local frame = vgui.Create('DFrame', nil, 'dependency selector')
+	local frame = vgui.Create("DFrame", nil, "dependency selector")
 	frame:SetDeleteOnClose(true)
 	frame:SetTitle("#outfitter_deps_title")
-	frame:SetIcon('icon16/bricks.png')
+	frame:SetIcon("icon16/bricks.png")
 	frame:SetSize(math.min(ScrW() - 64, 720), math.min(ScrH() - 64, 560))
 	frame.Paint = paint_frame
 	frame:Center()
@@ -32,6 +35,7 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 
 	local selected = {}
 	local normalized = NormalizeDependencyManifest(dependency_manifest)
+
 	if normalized then
 		for _, id in next, normalized.dependencies do
 			if graph.nodes[id] and not graph.nodes[id].error and id ~= graph.root then
@@ -47,8 +51,12 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 	end
 
 	local finished
+
 	local function finish(manifest)
-		if finished then return end
+		if finished then
+			return
+		end
+
 		finished = true
 		cb(manifest)
 		frame:Remove()
@@ -109,6 +117,7 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 
 	local function selected_manifest()
 		local dependencies = {}
+
 		for _, id in next, graph.order do
 			if selected[id] then
 				dependencies[#dependencies + 1] = id
@@ -123,6 +132,7 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 		local size = root and root.size or 0
 		local dependency_size = 0
 		local count = 0
+
 		for id in next, selected do
 			if selected[id] then
 				local node = graph.nodes[id]
@@ -132,6 +142,7 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 				count = count + 1
 			end
 		end
+
 		return size, dependency_size, count
 	end
 
@@ -140,20 +151,33 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 		local maxsize = OutfitMaxSize()
 		local oversize = maxsize > 0.1 and size > maxsize
 
-		status:SetText(L("outfitter_deps_status", count,
-			string.NiceSize(dependency_size), string.NiceSize(size),
-			maxsize > 0.1 and NiceLimitSize(maxsize) or L"outfitter_deps_nolimit"))
+		status:SetText(
+			L(
+				"outfitter_deps_status",
+				count,
+				string.NiceSize(dependency_size),
+				string.NiceSize(size),
+				maxsize > 0.1 and NiceLimitSize(maxsize) or L("outfitter_deps_nolimit")
+			)
+		)
 		status:SetTextColor(oversize and status_error_color or status_ok_color)
 		accept:SetText(oversize and "#outfitter_deps_increase" or "#outfitter_deps_useselected")
 	end
 
 	local seen = {}
+
 	local function add_dependency(id, depth)
-		if seen[id] then return end
+		if seen[id] then
+			return
+		end
+
 		seen[id] = true
 
 		local node = graph.nodes[id]
-		if not node or id == graph.root then return end
+
+		if not node or id == graph.root then
+			return
+		end
 
 		local row = list:Add("EditablePanel")
 		row:SetTall(28)
@@ -171,7 +195,8 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 		local check = row:Add("DCheckBoxLabel")
 		check:Dock(FILL)
 		check:DockMargin(math.max(0, depth - 1) * 16, 2, 4, 2)
-		local text = ("%s [%s] (%s)"):format(node.title or L"outfitter_deps_unknownitem", id, string.NiceSize(node.size))
+		local text = string.format("%s [%s] (%s)", node.title or L("outfitter_deps_unknownitem"), id, string.NiceSize(node.size))
+
 		if node.error then
 			text = L("outfitter_deps_rowunavail", text, node.error)
 		end
@@ -197,6 +222,7 @@ function GUIReviewDependencies(graph, dependency_manifest, cb)
 	accept.DoClick = function()
 		local size = selected_size()
 		local maxsize = OutfitMaxSize()
+
 		if maxsize > 0.1 and size > maxsize then
 			outfitter_maxsize:SetInt(math.ceil(size / 1000 / 1000))
 		end
