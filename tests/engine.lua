@@ -63,7 +63,12 @@ RealTime = os.clock
 SysTime = os.clock
 CurTime = os.clock
 baseclass = { Get = noop }
-vgui = { Register = noop, RegisterTable = identity }
+vgui = { controls = {}, RegisterTable = identity }
+
+function vgui.Register(name, class)
+	vgui.controls[name] = class
+end
+
 cvars = { AddChangeCallback = noop }
 resource = { AddWorkshop = noop, AddSingleFile = noop }
 concommand = { Add = noop }

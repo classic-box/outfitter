@@ -171,8 +171,14 @@ end
 local Bodygroups = {}
 
 function Bodygroups:Clear()
-	for k, v in next, self:GetChildren() do
-		v:Remove()
+	self.skin_options = nil
+	self.group_options = nil
+	self.last_skin = nil
+	self.parts = nil
+	self.skins = nil
+
+	for _, child in ipairs(self:GetChildren()) do
+		child:Remove()
 	end
 end
 
@@ -217,11 +223,10 @@ function Bodygroups:OnSelected(part, n)
 end
 
 function Bodygroups:CreatePanels()
-	local client = LocalPlayer()
-	local on_model = client:GetModel() == self.model
-
-	-- skin (option n is skin n - 1)
 	local skins = self:Add("OFRadioButton")
+	self.skin_options = skins
+	self.group_options = {}
+
 	skins.OnSelected = function(_, n)
 		local skin_id = n - 1
 		RunConsoleCommand("outfitter_skin_set", tostring(skin_id))
@@ -241,18 +246,14 @@ function Bodygroups:CreatePanels()
 		skins:AddOption(name)
 	end
 
-	local skin = on_model and client:GetSkin() or (client.outfitter_skin or 0)
-	skins:SetChecked(skin + 1, true)
-
 	local divider = self:Add("EditablePanel")
 	divider:SetSize(1, 16)
 	divider:Dock(TOP)
-	-- bodygroups
-	local active_body_groups = LocalPlayer().outfitter_bodygroups or {}
 
-	for k, part in ipairs(self.parts) do
+	for index, part in ipairs(self.parts) do
 		if #part.models >= 2 then
 			local options = self:Add("OFRadioButton")
+			self.group_options[index] = options
 			options.OnSelected = function(_, n)
 				self:OnSelected(part, n - 1)
 			end
@@ -263,22 +264,73 @@ function Bodygroups:CreatePanels()
 			for _, part_model in ipairs(part.models) do
 				options:AddOption(pretty_name(part_model.name))
 			end
+		end
+	end
 
-			-- A restored outfit may only have the packed bodygroup value.
-			local current = on_model and client:GetBodygroup(k - 1) or (active_body_groups[part.name] or 0)
-			part.n = current
-			options:SetChecked(current + 1, true)
+	self:SyncSelection()
+end
+
+-- Skin and bodygroup updates can arrive after the local model change.
+function Bodygroups:SyncSelection(force)
+	local client = LocalPlayer()
+
+	if not self.skin_options or not IsValid(client) then
+		return
+	end
+
+	local current = client:GetModel()
+
+	if not current or (current ~= self.model and string.lower(current) ~= string.lower(self.model)) then
+		return
+	end
+
+	local skin = client:GetSkin()
+
+	if force or skin ~= self.last_skin then
+		self.last_skin = skin
+		self.skin_options:SetChecked(skin + 1, true)
+	end
+
+	for index, options in pairs(self.group_options) do
+		local part = self.parts[index]
+		local value = client:GetBodygroup(index - 1)
+
+		-- Keep local edits while the server is still reporting the previous value.
+		if force or value ~= part.last_value then
+			part.last_value = value
+			part.n = value
+			options:SetChecked(value + 1, true)
 		end
 	end
 end
 
+function Bodygroups:Think()
+	local now = RealTime()
+
+	if now >= (self.next_sync or 0) then
+		self.next_sync = now + 0.1
+		self:SyncSelection()
+	end
+end
+
 function Bodygroups:SetModel(model)
+	if model and model == self.model and self.skin_options then
+		self:SyncSelection(true)
+
+		return true
+	end
+
 	self.model = model
 
 	if not model then
-		return
+		self:Clear()
+
+		return false
 	end
+
 	self:Refresh()
+
+	return self.skin_options ~= nil
 end
 
 function Bodygroups:PerformLayout()

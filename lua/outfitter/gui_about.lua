@@ -128,7 +128,7 @@ local function populate(parent)
 	scroll:Dock(FILL)
 
 	local files = file.Find("cache/workshop/*.*", "MOD")
-	add_label(scroll, L("outfitter_wscache", #files), "BudgetLabel")
+	add_label(scroll, L("outfitter_wscache", #files), "DermaDefaultBold")
 	add_label(scroll, "#outfitter_desc", nil, 14)
 	add_link(scroll, "#outfitter_bugreport", "https://github.com/classic-box/outfitter/issues")
 	add_link(scroll, "#outfitter_getof", "https://steamcommunity.com/sharedfiles/filedetails/?id=3847537889")

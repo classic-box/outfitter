@@ -1,5 +1,4 @@
 local tag = "outfitter"
-local net_tag = "OF"
 module(tag, package.seeall)
 
 CreateClientConVar("outfitter_gui_focusdim", "0", true, false, "Dim GUI when mouse leaves window")
@@ -277,7 +276,6 @@ function Content:BuildActions(controls)
 	end
 	camera_button:SetImage("icon16/find.png")
 
-	-- bodygroup and skin editor, only usable once an outfit is submitted
 	self.bg_edit_disabled = vgui.Create("DLabel", controls, "bodygroups disabled label")
 	self.bg_edit_disabled:Dock(TOP)
 	self.bg_edit_disabled:DockMargin(4, 8, 4, 4)
@@ -292,28 +290,19 @@ function Content:BuildActions(controls)
 end
 
 function Content:RefreshBGE()
-	local data = api and api.get_player_networked_data(LocalPlayer())
-	local model = data and data.mdl
+	-- A history selection applies locally before the next submission reaches the server.
+	local client = LocalPlayer()
+	local model = IsValid(client) and client:GetEnforceModel()
+	local ok, ready = pcall(self.bg_edit.SetModel, self.bg_edit, model)
 
-	if model and (file.Exists(model, "workshop") or file.Exists(model, "GAME")) then
-		self.bg_edit_disabled:SetVisible(false)
-		self.bg_edit:SetVisible(true)
-
-		if self.bg_edit.model ~= model or #self.bg_edit:GetChildren() == 0 then
-			local ok, err = pcall(self.bg_edit.SetModel, self.bg_edit, model)
-
-			if not ok then
-				dbgelvl(3, err)
-				self.bg_edit:Clear()
-				self.bg_edit:SetVisible(false)
-				self.bg_edit_disabled:SetVisible(true)
-			end
-		end
-	else
-		self.bg_edit:SetVisible(false)
+	if not ok then
+		dbgelvl(3, ready)
 		self.bg_edit:Clear()
-		self.bg_edit_disabled:SetVisible(true)
+		ready = false
 	end
+
+	self.bg_edit:SetVisible(ready)
+	self.bg_edit_disabled:SetVisible(not ready)
 end
 
 function Content:BuildPicker(controls)
@@ -758,20 +747,6 @@ function Content:AddHistoryItem(index, item)
 	end
 end
 
-function Content:Think()
-	if not self.bg_edit then
-		return
-	end
-
-	local client = LocalPlayer()
-	local new = client and client:GetNetData(net_tag)
-
-	if new ~= self._bge_lastnvar then
-		self._bge_lastnvar = new
-		self:RefreshBGE()
-	end
-end
-
 local content_factory = vgui.RegisterTable(Content, "EditablePanel")
 
 local Window = {}
@@ -1022,4 +997,16 @@ end
 
 hook.Add("OutfitterUIState", tag .. "_gui", function()
 	GUIRefresh()
+end)
+
+hook.Add("OutfitApply", tag .. "_gui", function(client)
+	if client ~= LocalPlayer() then
+		return
+	end
+
+	local dialog = GUIPanel()
+
+	if dialog and dialog:IsVisible() then
+		dialog.content:RefreshBGE()
+	end
 end)

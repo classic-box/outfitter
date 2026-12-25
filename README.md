@@ -12,7 +12,7 @@ Install matching versions on the server and clients. The server can require the 
 
 1. Open Outfitter from the context menu or run `outfitter_open`. Paste a Workshop link or ID, or use **Open Workshop**.
 2. Review dependencies if the item has any. Pick a model to preview it. Right-click a model for its path, textures, and other details. Red rows explain why a model was rejected.
-3. Click **Submit** to share the outfit. Other players' download and visibility settings determine who sees it. The skin and bodygroup controls use the submitted model.
+3. Click **Submit** to share the outfit. Other players' download and visibility settings determine who sees it. The skin and bodygroup controls follow the model you preview, including selections from History.
 4. Save the outfit with the persistence button to restore it on join. Use **Cancel** to take it off. Saving with no outfit clears the saved choice.
 
 Chat commands include `!outfit <id>`, `!outfit <model number>`, `!outfit send`, `!outfit save` and `!outfit cancel`. Use `!outfitter <search terms>` to search the Workshop. See [PAC3 integration](doc/pac3_part.md) for using a saved outfit in a PAC3 part.
